@@ -98,6 +98,8 @@ const RULES = {
   TOUCH_LOCK: 0.35,                                  // a defender who got a hand to a shot can't also catch it this soon after
   REST_T: 1.5,                                       // a ball left lying this long is whistled dead
   COURT: { x0: 0, x1: 50, y0: 0, y1: 47 },
+  LANE: { x0: 17, x1: 33, y1: 19 },                  // the painted lane: 16 ft wide, from the baseline to the free-throw line
+  THREE_SEC: 3,                                      // s the ball handler may stay in it (see laneTick)
 };
 
 // ---------- State ----------
@@ -147,7 +149,7 @@ function create(opts = {}) {
     //   loose     the ball is up for grabs after a miss or a block; lastTouch says which side touched it last
     //   value, fouled   what the shot in the air is worth, and whether the shooter was fouled
     flow: { on: !!opts.rules, phase: "live", t: 0, next: null, why: "", offense: 0, score: [0, 0], clock: RULES.SHOT_CLOCK,
-            loose: false, looseT: 0, lastTouch: "o", value: 2, fouled: false, ft: 0, winner: null, grace: 0 },   // looseT: s the ball has been loose
+            loose: false, looseT: 0, lastTouch: "o", value: 2, fouled: false, ft: 0, winner: null, grace: 0, lane: 0 },   // looseT: s the ball has been loose; lane: s the handler has been in the lane
     last: null,                                              // how the last shot was resolved
     lastPhys: null,                                          // last simulated shot, for the side-on replay
     lastSeq: 0, statsSeq: 0,                                 // bumped when last or stats change, so the page knows to redraw them
@@ -569,7 +571,8 @@ function releaseShot() {
   return { ft, f, ball, o, s, foul: ft ? null : shotFoul(s.hs) };
 }
 function letGo() {
-  if (releaseHook) releaseHook(g);                                   // a tool watching releases (the page's shot log) sees the game as it is let go
+  if (releaseHook) releaseHook(g);
+  g.flow.lane = 0;                                                   // a shot let go: the lane count starts again                                   // a tool watching releases (the page's shot log) sees the game as it is let go
   const fl = g.flow, r0 = releaseShot(), { ft, f, ball, o, foul } = r0;
   const common = { dist: f.dist, ball, upMs: shot.t, speed: shot.gatherSpeed, carried: Math.hypot(P.x - shot.gx, P.y - shot.gy), bump: shot.bump };
   let s = r0.s, res;
@@ -1190,6 +1193,7 @@ function update(dt) {
     if (fl.loose) looseTick();
     else if (fl.phase === "live" && shot.state !== "flight") {       // the clock runs until the shot is in the air
       fl.clock -= dt; if (fl.grace > 0) fl.grace -= dt;
+      laneTick(dt);
       if (fl.clock <= 0) { fl.clock = 0; g.fx.push({ kind: "text", text: "Shot clock", t: 0 }); whistle("Shot clock violation", "change"); }
     }
   }
@@ -1335,6 +1339,23 @@ function handlerJump() { if (P.jumpT < 0 && P.up < 0 && P.land <= 0 && shot.stat
 // ---------- Rules: score, shot clock, possessions ----------
 // Blow the whistle: play stops for a moment, then `next` happens: "change" (the other side's ball), "keep" (same
 // side, from the top), "ft" (free throws) or "over".
+// Three seconds. The ball handler may not stay in the lane longer than THREE_SEC with the ball. The count runs while
+// they have it in the lane, stops while they are going up (a pump fake does not reset it), and starts again when they
+// step out (their center leaves the paint), when a shot is let go, and with every new possession. A move to the
+// basket is allowed to finish: driving at the rim, or on gather steps, the call waits, and comes if they stop in there.
+function laneTick(dt) {
+  const fl = g.flow, L = RULES.LANE;
+  if (shot.state === "shooting") return;
+  if (!(P.x > L.x0 && P.x < L.x1 && P.y < L.y1) || !ballFree()) { fl.lane = 0; return; }
+  fl.lane += dt;
+  if (fl.lane < RULES.THREE_SEC) return;
+  const f = frame(P);
+  if (hold.state === "steps" || (hold.state === "none" && P.vx*f.u.x + P.vy*f.u.y >= SIT.SITU.DRIVE_SPEED)) return;
+  stats.to++; g.statsSeq++;
+  drib.lastMove = "Three seconds in the lane";
+  g.fx.push({ kind: "text", text: "Three seconds", t: 0, x: P.x, y: P.y });
+  whistle("Three seconds", "change");
+}
 function whistle(why, next, pause = RULES.DEAD_T) {
   const fl = g.flow;
   if (!inPlay()) return;
@@ -1424,6 +1445,7 @@ function looseTick() {
   if (best.body === P) {                                               // the offense has it back: play on with a fresh clock
     fl.loose = false; fl.clock = RULES.SHOT_CLOCK; g.ball = null; shot.cooldown = 0.25; R.mode = null;
     tripleThreat();                                                    // caught, not dribbled: the dribble is still there
+    fl.lane = 0;                                                       // a new count, with the ball back
     drib.lastMove = "Offensive rebound";
     g.fx.push({ kind: "text", text: "Offensive rebound", t: 0, x: P.x, y: P.y });
   } else {
@@ -1441,7 +1463,7 @@ function place(p, d, r) {
   Object.assign(shot, { state: "idle", kind: "jumper", t: 0, note: "", cooldown: 0.4, shift: 0 });
   Object.assign(hold, { state: "none", fakeT: 0, prints: [], live: false });
   Object.assign(drib, { phase: 0, side: 1, from: { x: 0.9, y: 0 }, to: { x: 0.9, y: 0 }, len: 0.9, hold: 0, crossing: false });
-  g.ball = null; g.meterFlash = null; seen.length = 0; g.carry = null;
+  g.ball = null; g.meterFlash = null; seen.length = 0; g.carry = null; g.flow.lane = 0;
 }
 function checkBall() {
   place(RULES.CHECK, { x: RULES.CHECK.x, y: RULES.CHECK.y - params.sag }, { x: 25, y: 8.5 });

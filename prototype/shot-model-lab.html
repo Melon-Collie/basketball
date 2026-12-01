@@ -879,8 +879,9 @@ const SIDES = ["Home", "Away"];
 let boardShown = "";
 function renderBoard() {
   const fl = G.flow, name = SIDES[fl.offense];
+  const lane = fl.phase === "live" && !fl.loose && fl.lane >= 1 ? Math.floor(fl.lane) : 0;   // three seconds: counted out from the first
   const what = fl.phase === "over" ? `${SIDES[fl.winner]} wins` : fl.phase === "dead" ? fl.why
-             : fl.phase === "ft" ? `${name} at the line, ${fl.ft} to shoot` : fl.loose ? "Loose ball" : `${name} ball`;
+             : fl.phase === "ft" ? `${name} at the line, ${fl.ft} to shoot` : fl.loose ? "Loose ball" : `${name} ball${lane ? `, in the lane ${lane}` : ""}`;
   const clock = fl.phase === "live" ? String(Math.ceil(fl.clock - 1e-9)) : "–";
   const you = net && net.live ? net.me : -1;
   // Play again shows once the game is over: online, once the game both sides agree on is, and it says where the rematch stands

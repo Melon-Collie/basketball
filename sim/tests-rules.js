@@ -282,6 +282,51 @@ rtest("Against the AI, a shooter who crashes the glass alone gets few of their m
   return `of ${all} rebounds the shooter got ${tally.offense} back`;
 });
 
+// ---------- Three seconds ----------
+// dribbling in the lane, nobody guarding: put on the floor, then stood at a spot in the paint
+function inLane(seed, at = { x: RIM.x, y: 12 }) {
+  const g = floor(game(seed, { defenders: false }));
+  Object.assign(g.P, { ...at, vx: 0, vy: 0 });
+  return g;
+}
+
+rtest("Three seconds: three seconds in the lane with the ball turns it over", () => {
+  const g = inLane(40);
+  run(g, RULES.THREE_SEC - 0.1);
+  check(g.flow.phase === "live" && g.flow.lane > 2.8, `after ${(RULES.THREE_SEC - 0.1).toFixed(1)} s: ${describe(g)}, count ${g.flow.lane.toFixed(2)}`);
+  run(g, 0.2);
+  check(dead(g) && g.flow.why === "Three seconds" && g.flow.next === "change" && g.stats.to === 1, describe(g));
+  // stepping out starts the count again
+  const h = inLane(41, { x: RIM.x, y: 17 });
+  run(h, 2.4);
+  check(until(h, { ...AIM, d: true }, x => x.P.y > RULES.LANE.y1 + 0.5, 3), `never got out of the lane: ${h.P.y.toFixed(1)}`);
+  check(h.flow.lane === 0, `out of the lane the count should be back to 0: ${h.flow.lane}`);
+  check(until(h, TOWARD, x => x.P.y < RULES.LANE.y1 - 1, 3), "never got back in");
+  run(h, 2.5);
+  check(h.flow.phase === "live" && h.stats.to === 0, `2.5 s, out, and 2.5 s again should not be called: ${describe(h)}`);
+  return `called at ${RULES.THREE_SEC} s; stepping out starts it again`;
+});
+
+rtest("Three seconds: a move to the basket is allowed to finish, a pump fake does not start the count again, and a shot does", () => {
+  // the count runs out while driving at the rim: no call until they stop
+  const g = inLane(42, { x: RIM.x, y: 18.5 });
+  g.flow.lane = RULES.THREE_SEC - 0.05; g.P.vy = -12;               // already driving at the rim
+  run(g, 0.25, TOWARD);
+  check(g.flow.phase === "live" && g.flow.lane > RULES.THREE_SEC, `driving at the rim past the count: ${describe(g)}`);
+  check(until(g, AIM, dead, 2) && g.flow.why === "Three seconds", `stopped in the lane: ${describe(g)}`);
+  // a pump fake at 2 s: the count goes on
+  const h = inLane(43);
+  run(h, 2.0); run(h, 0.08, { ...AIM, shot: true }); run(h, 0.3);
+  check(h.drib.lastMove === "Pump fake" || dead(h), `expected a pump fake: "${h.drib.lastMove}"`);
+  check(until(h, AIM, dead, 2) && h.flow.why === "Three seconds", `after a pump fake: ${describe(h)}`);
+  // a shot let go at about 2.5 s: the count starts again, and nothing is called
+  const k = inLane(44);
+  run(k, 2.0);
+  GM.step(k, { ...AIM, shot: true }); run(k, 0.5, { ...AIM, shot: true }); GM.step(k, AIM);
+  check(k.stats.fga === 1 && k.flow.lane === 0 && k.flow.why !== "Three seconds", `after the shot: ${describe(k)}, count ${k.flow.lane}`);
+  return "a drive at the rim finishes first; a fake keeps counting; a shot starts it again";
+});
+
 rtest("The shot clock runs while the handler has the ball, and running out gives it away", () => {
   const g = game(8, { defenders: false });
   run(g, 5);
