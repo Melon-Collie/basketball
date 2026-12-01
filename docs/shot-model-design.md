@@ -406,6 +406,8 @@ The body is drawn turning in the air as the game has it: to the rim, or side-on 
 
 **The drop step.** Shift in the stance gives two gather steps from a standstill, each 2.4 ft. The first goes round the defender's hip: by default toward the rim at about 77° off the line to the defender, on the ball's side; WASD steers it, and a step steered within 72° of the line to the defender goes round them at 77° on that side instead (on the ball's side if straight at them). The second goes on to the rim, or where WASD steers it; with nothing held it is not a jump stop. Going up out of them is a finish, as out of any gather steps, and a drop step is never a euro. The first step takes the handler off the defender's body: the defender, which felt them while touching, now goes by what it saw a reaction time ago, and the second step goes past it. From about 9 ft against the AI on their back, with no rim protector, the defender was left behind every time and 8 in 10 went in. With the rim protector, a finish at the rim at the top of the jump was blocked every time; held out away from its arm, 7 in 10 went in.
 
+**Against a defender of the same size, the post is waiting for frames.** Three logged games showed it: backing down an equal gets nowhere (by design), so post-ups started 15 to 19 ft out, where the turnaround was worth about 15% and a drop step ended about 10 ft out, a heave of a finish (20 to 38%). The hook, the good post shot, was never in range. Letting the hook reach further, or letting a back-down gain slowly against an equal, were considered and left alone: real post play is a mismatch weapon, and once frames give players different sizes and strengths, backing down a smaller player gets to the hook. Until then the post is for spins and drop steps from close in.
+
 **Still to come:** arm fouls (push-offs, the defender's arm bar), and three seconds in the lane. The AI only bodies up, on purpose: fronting and playing three-quarter are ways of denying the entry pass, so they wait for passing and teammates. Shading a side or playing off a post player who already has the ball were considered and left out for now.
 
 ## Shot noise and clean looks
@@ -499,7 +501,7 @@ Each row replaces a placeholder or a rating. Multipliers are relative to the anc
 | Dribble height and rhythm | Height | Bounce height ≈ waist (0.38 × H); rhythm scales with the square root of that. Lower and quicker is harder to reach |
 | Dribble reach | Wingspan | Arm reach ≈ 0.39 × W (anchor 2.6 ft) |
 | Speed and acceleration | Height, weight over lean | Top speed and acceleration drop a little per inch of height and per pound over lean; stopping and cutting likewise |
-| Contact | Weight, strength | Each body's mass and leg drive in Bodies meeting, in place of the placeholders that make everyone the same |
+| Contact | Weight, strength | Each body's mass and leg drive in Bodies meeting, in place of the placeholders that make everyone the same. The post game depends on it: backing down needs half again the weight or strength of the defender (see The post stance) |
 | Steal and block reach | Wingspan, reach | The defender's hand reach comes from the arms, not a steals slider |
 
 Two things stay universal on purpose: the shot noise floor (no accuracy by body) and the AI defender's reaction lag. Reaction time belongs to the person; in the real game a human is defending.
