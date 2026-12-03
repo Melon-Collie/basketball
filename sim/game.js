@@ -112,6 +112,9 @@ function create(opts = {}) {
   const game = {
     tick: 0,                                                 // steps taken
     duo: !!opts.duo,                                         // two players: whoever is not on offense controls the on-ball defender
+    // each side's frame (see Bodies), or null for the anchor. Side 0 is the player; with two, each side's body is the
+    // ball handler while it has the ball and the on-ball defender while it doesn't. Alone, side 1 is the defender's
+    sideFr: [null, null],
     defIn: { u: false, d: false, l: false, r: false, x: 25, y: 20 },   // that defender's keys and cursor this tick
     seed: (opts.seed ?? 1) | 0,                              // the game's random stream
     forced: [],                                              // values the next random rolls will take, for tests
@@ -161,7 +164,11 @@ function create(opts = {}) {
     // and bank targets already worked out
     view: { seed: ((opts.seed ?? 1) ^ 0x9E3779B9) | 0, est: {}, zs: null },
   };
-  if (opts.frames) for (const k of ["P", "D", "R"]) if (opts.frames[k]) game[k].fr = FRX.clampFrame(opts.frames[k]);
+  if (opts.frames) {
+    if (opts.frames.P) game.sideFr[0] = FRX.clampFrame(opts.frames.P);
+    if (opts.frames.D) game.sideFr[1] = FRX.clampFrame(opts.frames.D);
+    if (opts.frames.R) game.R.fr = FRX.clampFrame(opts.frames.R);
+  }
   Object.assign(game.R, { mode: null, upX: 25, upY: 13, upDist: 8 });
   if (game.duo) game.params.rimOn = false;                   // one against one: nobody waiting at the rim
   Object.assign(game.D, { shade: 0, threat: 0 });
@@ -171,8 +178,16 @@ function create(opts = {}) {
 let g, P, D, R, mouse, keys, shot, drib, hold, seen, stats, params;
 function use(game) {
   g = game; ({ P, D, R, mouse, keys, shot, drib, hold, seen, stats, params } = game);
+  fitBodies();
+}
+// Each side's frame onto the body it plays now, and every body's numbers worked out from its frame.
+function fitBodies() {
+  const sides = g.sideFr || [], off = g.duo ? g.flow.offense : 0;
+  P.fr = sides[off] || null; D.fr = sides[1 - off] || null;
   fitBody(P); fitBody(D); fitBody(R);
 }
+// A side's frame: side 0 is the player's, side 1 the other's (see sideFr). null is the anchor.
+function setFrame(side, fr) { g.sideFr[side] = fr ? FRX.clampFrame(fr) : null; use(g); }
 // ---------- Bodies ----------
 // Each body is a frame, fr: height, wingspan and weight (see sim/frame.js). A body without one is the anchor, which
 // plays exactly as the game did before frames, except the rim protector, who is a big. What the rules read of a body
@@ -1528,12 +1543,12 @@ function deadTick(dt) {
   if (fl.t > 0) return;
   if (fl.next === "over") { fl.phase = "over"; return; }
   if (fl.next === "ft") { freeThrows(); return; }
-  if (fl.next === "change") fl.offense = 1 - fl.offense;
+  if (fl.next === "change") { fl.offense = 1 - fl.offense; fitBodies(); }
   checkBall();
 }
 function newGame() {
   resetStats();
-  Object.assign(g.flow, { offense: 0, score: [0, 0], winner: null, value: 2, lastTouch: "o" });
+  Object.assign(g.flow, { offense: 0, score: [0, 0], winner: null, value: 2, lastTouch: "o" }); fitBodies();
   checkBall();
 }
 // Switching the rules on starts a game. Switching them off goes back to the shot lab, from its usual starting spots.
@@ -1650,7 +1665,7 @@ function resetStats() { Object.assign(stats, { fga: 0, fgm: 0, a3: 0, m3: 0, ar:
 const on = fn => (game, ...args) => { use(game); return fn(...args); };
 return {
   C, HOOP, TICK, RULES, FADE_NAME, clamp, frame, footSpot, pathPoint, create,
-  step: on(step), preview: on(preview), setDefender: on(setDefender), resetStats: on(resetStats), setRules: on(setRules), newGame: on(newGame),
+  step: on(step), preview: on(preview), setDefender: on(setDefender), setFrame: on(setFrame), resetStats: on(resetStats), setRules: on(setRules), newGame: on(newGame),
   digest: on(digest), snapshot: on(snapshot), load: on(load), lastOdds: on(lastOdds), releaseOdds: on(releaseOdds), setReleaseHook,
   // read-only helpers for drawing and readouts
   shotContext: on(shotContext), handPositions: on(handPositions), bodyFrame: on(bodyFrame), shoulder: on(shoulder), stepFoot: on(stepFoot),
