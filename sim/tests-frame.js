@@ -110,6 +110,22 @@ ftest("Off the dribble: a guard gets going sooner and bounces it lower and quick
   return `15 ft from a stop: guard ${gd.s.toFixed(2)} s, wing ${w.s.toFixed(2)} s, big ${b.s.toFixed(2)} s (tops ${gd.top.toFixed(1)}, ${w.top.toFixed(1)}, ${b.top.toFixed(1)} ft/s); bounce ${gd.bounce.toFixed(2)} / ${b.bounce.toFixed(2)} ft every ${Math.round(gd.period)} / ${Math.round(b.period)} ms`;
 });
 
+ftest("Dunks are the body's: on the move the anchor and the big get the ball over the rim, and the guard can't", () => {
+  const attempt = fr => {
+    const g = GM.create({ seed: 4, frames: { P: fr } }); GM.setDefender(g, "rimOn", false); GM.setDefender(g, "defOn", false);
+    const TOWARD = { ...AIM, u: true }, out = () => Math.hypot(RIM.x - g.P.x, RIM.y - g.P.y);
+    for (let i = 0; i < 30; i++) GM.step(g, AIM);
+    for (let i = 0; i < 600 && out() > 7; i++) GM.step(g, TOWARD);
+    GM.step(g, { ...TOWARD, shot: true });
+    for (let i = 1, n = Math.round((GM.C.LOAD + g.P.riseMs)/1000/GM.TICK); i < n; i++) GM.step(g, { ...TOWARD, shot: true });
+    GM.step(g, TOWARD);
+    return g.last.kind;
+  };
+  const P = FR.PRESETS, kinds = ["guard", "wing", "long", "big"].map(k => attempt(P[k]));
+  check(kinds.join() === "layup,dunk,dunk,dunk", `from a drive: ${kinds.join(", ")}`);
+  return `driving in and going up from 7 ft: guard ${kinds[0]}, anchor ${kinds[1]}, long wing ${kinds[2]}, big ${kinds[3]}`;
+});
+
 if (require.main === module) {
   let pass = 0;
   for (const t of frameTests) {

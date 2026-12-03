@@ -119,7 +119,7 @@ function create(opts = {}) {
     // Settings, the same for every player. None of them is a rating: each is the thing itself, in its own units.
     //   tAssist ms, bonus %, aAssist %, drift x       the shot: free timing error, what a perfect release tightens, aim help, how far momentum moves the release line
     //   fadeIn in                                      scatter that moving at 5 ft/s in the air adds to a jumper (a fadeaway's speed)
-    //   layupSpeed ft/s                                the speed a layup can be taken at under control
+    //   layupSpeed ft/s                                the speed a layup can be taken at under control, for the anchor (a body's share of top speed scales it)
     //   readMs ms                                      the AI on the ball: how old its picture of the handler is
     //   reachWait s, reachEvery s                      the AI's reach: how long the ball must have been left open at the end of its reach, and the wait before another
     //   stepUp %, sag ft, react ms                     the AI's help, its cushion, how late it sees a shot
@@ -182,6 +182,7 @@ function use(game) {
 //   len, arm   arm length as a share of the anchor's (a contest's reach), and shoulder to hand, ft
 //   jumpD      ft more than the anchor that a hand gains in a jump (contests, blocks, rebounds)
 //   shotJumpD  ft more than the anchor that a jump shot's release gains in the air
+//   leapD      ft more than the anchor that a finish gains in the air: all of the vertical, where a jump shot uses a share
 //   riseMs     ms from leaving the floor to the top of the jump: a jumper's release, later for a taller body
 //   speedK, accK, reachK   top speed; acceleration, stopping and cutting; and how far a hand reaches out, as shares
 //              of the anchor's. The rim protector's moves and hands were tuned for a big, so its shares are against the
@@ -194,7 +195,7 @@ function fitBody(b) {
   const k = FRX.body(frameOf(b)), dv = (k.vertical - VERT_A)/12;
   b.reachD = k.dReach; b.stand = C.D_STAND + k.dReach;
   b.len = k.armK; b.arm = SIT.SITU.ARM*k.armK;
-  b.jumpD = C.HAND_JUMP_K*dv; b.shotJumpD = C.SHOT_JUMP_K*dv;
+  b.jumpD = C.HAND_JUMP_K*dv; b.shotJumpD = C.SHOT_JUMP_K*dv; b.leapD = dv;
   b.riseMs = C.RISE + k.releaseMs;
   const tuned = b === R ? FRX.body(FRX.PRESETS.big) : null;
   b.speedK = k.speedK/(tuned ? tuned.speedK : 1); b.accK = k.accK/(tuned ? tuned.accK : 1); b.reachK = k.armK/(tuned ? tuned.armK : 1);
@@ -385,11 +386,13 @@ function airBall(h = P.h) {
   const f = frame(P), c = shot.state === "shooting" && g.carry ? carryOffset() : { x: mouse.x - P.x, y: mouse.y - P.y };
   const cx = c.x, cy = c.y, cd = Math.hypot(cx, cy);
   const dir = cd > 0.05 ? { x: cx/cd, y: cy/cd } : f.u;
-  const form = clamp((cd - C.REACH)/(C.FORM_R - C.REACH), 0, 1);
-  const armOut = Math.min(cd, C.REACH), armZ = C.P_STAND - P.arm + Math.sqrt(P.arm*P.arm - armOut*armOut);
-  const out = armOut + (C.FORM_OUT - armOut)*form, z = armZ + (C.FORM_Z - armZ)*form + P.reachD + (C.P_JUMP + P.shotJumpD)*h;
+  const reach = C.REACH*P.len, form = clamp((cd - reach)/(C.FORM_R - reach), 0, 1);   // longer arms hold it further out
+  // a finish goes up with everything the body has; a jump shot with a share of it (see Bodies)
+  const near = nearOf(shot.state === "shooting" && shot.finish, f.dist), jumpD = P.shotJumpD + (P.leapD - P.shotJumpD)*near;
+  const armOut = Math.min(cd, reach), armZ = C.P_STAND - P.arm + Math.sqrt(P.arm*P.arm - armOut*armOut);
+  const out = armOut + (C.FORM_OUT - armOut)*form, z = armZ + (C.FORM_Z - armZ)*form + P.reachD + (C.P_JUMP + jumpD)*h;
   let x = P.x + dir.x*out, y = P.y + dir.y*out;
-  const side = clamp(((x - P.x)*f.r.x + (y - P.y)*f.r.y)/C.REACH, -1, 1);
+  const side = clamp(((x - P.x)*f.r.x + (y - P.y)*f.r.y)/reach, -1, 1);
   // The hand keeps the ball out from under the rim, where a ball let go has nowhere to go but up into it: the lower
   // the ball, the further out it stays. Once it is high enough to go over the rim, it can.
   if (z < C.DUNK_Z) {
@@ -409,10 +412,10 @@ function carryTarget(rmax) {
   return { x: cx*k, y: cy*k };
 }
 // The hand starts where the ball is: a gather picks the dribble up from wherever it was.
-function startCarry(x, y) { const o = { x: x - P.x, y: y - P.y }, d = Math.hypot(o.x, o.y), k = d > C.HOLD_R ? C.HOLD_R/d : 1; g.carry = { x: o.x*k, y: o.y*k }; }
+function startCarry(x, y) { const o = { x: x - P.x, y: y - P.y }, d = Math.hypot(o.x, o.y), k = d > C.HOLD_R*P.len ? C.HOLD_R*P.len/d : 1; g.carry = { x: o.x*k, y: o.y*k }; }
 function moveCarry(dt) {
   const air = shot.state === "shooting", front = air ? frame(P).u : hold.stepDir, k = g.carry;
-  let t = carryTarget(air ? C.FORM_R : C.HOLD_R);
+  let t = carryTarget(air ? C.FORM_R : C.HOLD_R*P.len);
   // where the straight way crosses the line straight back from the body, if it does: behind it, go by the front
   const sideK = -k.x*front.y + k.y*front.x, sideT = -t.x*front.y + t.y*front.x;
   if (sideK*sideT < 0) {
@@ -451,7 +454,7 @@ function shotAt(t, o) {
   const con = quick ? floaterContest() : jumperContest(), c = con.c*far;   // at the rim a defender is a body and an arm, nothing else
   const clean = cleanLook(false, Math.max(o.v0, air))*form.jumper;
   const hangMs = t === null ? (o.hangMs || 0) : Math.max(0, t - idealMs());            // past the top of the jump is a hang: it costs control
-  const fin = SIT.finishScatter({ speed: o.v0, vPerp: o.vp0, side: o.ball.side, hangMs, euro: o.euro || 0, limit: params.layupSpeed, dist: o.finish ? f.dist : 0, hook: o.hook });
+  const fin = SIT.finishScatter({ speed: o.v0, vPerp: o.vp0, side: o.ball.side, hangMs, euro: o.euro || 0, limit: params.layupSpeed*P.speedK, dist: o.finish ? f.dist : 0, hook: o.hook });
   // a turnaround: what is still to turn when it is let go, and the turning already done, cost a jumper touch
   const turnIn = form.jumper*(C.SQUARE_IN*(1 - Math.cos(o.square || 0))/2 + C.TURN_IN*(o.turned || 0)/Math.PI);
   const from = { pos: { x: o.ball.x, y: o.ball.y, z: o.ball.z }, form };
