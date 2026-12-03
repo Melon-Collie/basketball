@@ -17,17 +17,20 @@ const GAME_EXPORTS = (() => {
 const NODE = typeof module !== "undefined";
 const PHX = NODE ? require("./physics.js") : window.PhysicsLib, LNX = NODE ? require("./launch.js") : window.LaunchLib;
 const NZX = NODE ? require("./noise.js") : window.NoiseLib, SIT = NODE ? require("./situation.js") : window.SituationLib;
+const FRX = NODE ? require("./frame.js") : window.FrameLib;
 if (NODE) Object.assign(NZX.NOISE, require("./calibration.js"));   // in the page, calibration.js applies itself
 
 // ---------- Model constants (inches, feet, ms) ----------
 const C = {
   // The jump with the ball, the same for every shot. Pressing the mouse button starts it: LOAD ms with the feet still
   // down while the legs bend, then RISE ms up and RISE ms down. Letting the button go lets the ball go. The top of the
-  // jump, IDEAL ms after the press, is where a jumper is let go. A floater is let go on the way up, FL_IDEAL ms after
+  // jump, IDEAL ms after the press, is where a jumper is let go (for the anchor frame: a body's own is idealMs()).  A floater is let go on the way up, FL_IDEAL ms after
   // it: that is what gets it off before a shot blocker is there. Let go before LOAD and the jump is a pump fake.
   LOAD: 170, RISE: 350, IDEAL: 520, FL_IDEAL: 330,
   KEEP: 0.5, LEAN: 5,            // takeoff: this share of the speed you arrived with is carried into the air, plus up to LEAN ft/s the way WASD is held
-  P_STAND: 8.3, P_JUMP: 2.3,     // ft: the handler's standing reach, and how much a full jump adds (placeholders until frames)
+  P_STAND: 8.3, P_JUMP: 2.3,     // ft: the handler's standing reach, and how much a full jump adds, for the anchor frame
+  D_STAND: 8.2,                  // ft: a defender's hand straight up, standing, for the anchor frame
+  SHOT_JUMP_K: 0.37, HAND_JUMP_K: 0.75,   // of every inch of vertical, what a jump shot's release and a contest hand gain from it
   RUN_UP: 7, STAND_LIFT: 0.85,   // a jump from a standstill reaches this share of one taken at RUN_UP ft/s or more
   AIR_LAND: 0.25,                // s to recover after coming down
   // The ball in the air is in the hand, and the cursor is the hand. Within REACH ft of the body the ball is where
@@ -103,8 +106,8 @@ const RULES = {
 };
 
 // ---------- State ----------
-// len: length multiplier on contests. stand: standing reach, ft. Both are placeholders until frames.
-function makeDef(x, y) { return { x, y, vx: 0, vy: 0, hand: 0, h: 0, jumpT: -1, jumpAt: null, land: 0, len: 1, stand: 8.2 }; }
+// fr: the body's frame (see Bodies); len, stand and the rest are worked out from it.
+function makeDef(x, y) { return { x, y, vx: 0, vy: 0, hand: 0, h: 0, jumpT: -1, jumpAt: null, land: 0, len: 1, stand: C.D_STAND }; }
 function create(opts = {}) {
   const game = {
     tick: 0,                                                 // steps taken
@@ -119,9 +122,9 @@ function create(opts = {}) {
     //   layupSpeed ft/s                                the speed a layup can be taken at under control
     //   readMs ms, aiSpeed ft/s                        the AI on the ball: how old its picture of the handler is, and its top speed
     //   reachWait s, reachEvery s                      the AI's reach: how long the ball must have been left open at the end of its reach, and the wait before another
-    //   stepUp %, sag ft, react ms, length x           the AI's help, its cushion, how late it sees a shot; and the on-ball defender's contest reach
+    //   stepUp %, sag ft, react ms                     the AI's help, its cushion, how late it sees a shot
     params: { tAssist: 15, bonus: 30, aAssist: 40, drift: 0, fadeIn: 2, layupSpeed: 11.4, readMs: 260, aiSpeed: 13, reachWait: 1.8, reachEvery: 3, stepUp: 50,
-              defOn: true, rimOn: true, sag: 4.5, react: 250, length: 1 },
+              defOn: true, rimOn: true, sag: 4.5, react: 250 },
     // The ball handler. up: s into a jump with the ball, or -1; v0x, v0y: the velocity they arrived with; lift: how
     // much of a full jump this one is. h: how high they are, 0 to 1. jumpT, land: a jump for a loose ball, as for a defender.
     P: { x: 25, y: 26, vx: 0, vy: 0, h: 0, jumpT: -1, land: 0, up: -1, v0x: 0, v0y: 0, lift: 1 },
@@ -158,7 +161,8 @@ function create(opts = {}) {
     // and bank targets already worked out
     view: { seed: ((opts.seed ?? 1) ^ 0x9E3779B9) | 0, est: {}, zs: null },
   };
-  Object.assign(game.R, { len: 1.2, stand: 8.9, mode: null, upX: 25, upY: 13, upDist: 8 });
+  if (opts.frames) for (const k of ["P", "D", "R"]) if (opts.frames[k]) game[k].fr = FRX.clampFrame(opts.frames[k]);
+  Object.assign(game.R, { mode: null, upX: 25, upY: 13, upDist: 8 });
   if (game.duo) game.params.rimOn = false;                   // one against one: nobody waiting at the rim
   Object.assign(game.D, { shade: 0, threat: 0 });
   if (game.flow.on) { use(game); checkBall(); }
@@ -167,8 +171,30 @@ function create(opts = {}) {
 let g, P, D, R, mouse, keys, shot, drib, hold, seen, stats, params;
 function use(game) {
   g = game; ({ P, D, R, mouse, keys, shot, drib, hold, seen, stats, params } = game);
-  D.len = params.length; D.stand = 8.2*(0.94 + 0.06*params.length);
+  fitBody(P); fitBody(D); fitBody(R);
 }
+// ---------- Bodies ----------
+// Each body is a frame, fr: height, wingspan and weight (see sim/frame.js). A body without one is the anchor, which
+// plays exactly as the game did before frames, except the rim protector, who is a big. What the rules read of a body
+// is worked out from its frame and kept on it as plain numbers:
+//   reachD     ft more standing reach than the anchor; every height a hand or a release reaches moves by it
+//   stand      a defender's hand straight up, standing, ft
+//   len, arm   arm length as a share of the anchor's (a contest's reach), and shoulder to hand, ft
+//   jumpD      ft more than the anchor that a hand gains in a jump (contests, blocks, rebounds)
+//   shotJumpD  ft more than the anchor that a jump shot's release gains in the air
+//   riseMs     ms from leaving the floor to the top of the jump: a jumper's release, later for a taller body
+const VERT_A = FRX.verticalIn(FRX.FRAME.ANCHOR);
+const frameOf = b => b.fr || (b === R ? FRX.PRESETS.big : FRX.FRAME.ANCHOR);
+function fitBody(b) {
+  const k = FRX.body(frameOf(b)), dv = (k.vertical - VERT_A)/12;
+  b.reachD = k.dReach; b.stand = C.D_STAND + k.dReach;
+  b.len = k.armK; b.arm = SIT.SITU.ARM*k.armK;
+  b.jumpD = C.HAND_JUMP_K*dv; b.shotJumpD = C.SHOT_JUMP_K*dv;
+  b.riseMs = C.RISE + k.releaseMs;
+}
+// The handler's jump: the top, where a jumper is let go, and when the feet come down, ms after the press.
+const idealMs = () => C.LOAD + P.riseMs;
+const landMs = () => C.LOAD + 2*P.riseMs;
 const defenders = () => { const a = []; if (params.defOn) a.push(D); if (params.rimOn) a.push(R); return a; };
 // Seeded random numbers (mulberry32). The live readout draws from its own stream, so looking at the odds never
 // changes what happens next.
@@ -322,7 +348,7 @@ function airVelocity(vx, vy, pullup = false) {
 // depth right. The quick line moves half as far. near: how much of the shot is a finish, which has no timed release.
 function lineFor(quick, vx, vy, f, near) {
   const along = (vx*f.u.x + vy*f.u.y)*C.DRIFT_DEP*params.drift/C.KT*(1 - near);
-  return quick ? C.FL_IDEAL - Math.round(0.5*along) : C.IDEAL - Math.round(along);
+  return quick ? C.FL_IDEAL - Math.round(0.5*along) : idealMs() - Math.round(along);
 }
 // What a jumper taken with this velocity in the air is called. Going away from the rim is a fade; anything else is drift.
 function fadeOf(vx, vy, f) {
@@ -334,7 +360,7 @@ function fadeOf(vx, vy, f) {
 const airScatter = speed => params.fadeIn*speed/C.LEAN;
 const FADE_NAME = { back: "Fadeaway", left: "Side fade left", right: "Side fade right" };
 // How far up the jump is, 0 to 1, t ms after the press.
-const jumpCurve = t => { const a = t - C.LOAD; return a <= 0 || a >= 2*C.RISE ? 0 : 1 - ((a - C.RISE)/C.RISE)**2; };
+const jumpCurve = (t, rise = P.riseMs) => { const a = t - C.LOAD; return a <= 0 || a >= 2*rise ? 0 : 1 - ((a - rise)/rise)**2; };
 // How much of a full jump one taken at this speed is.
 const liftAt = v0 => C.STAND_LIFT + (1 - C.STAND_LIFT)*clamp(v0/C.RUN_UP, 0, 1);
 // How much of a shot is a finish. A jump that started as a finish is all finish, wherever the ball is let go. Any
@@ -352,7 +378,7 @@ function airBall(h = P.h) {
   const dir = cd > 0.05 ? { x: cx/cd, y: cy/cd } : f.u;
   const form = clamp((cd - C.REACH)/(C.FORM_R - C.REACH), 0, 1);
   const armOut = Math.min(cd, C.REACH), armZ = C.P_STAND - C.ARM + Math.sqrt(C.ARM*C.ARM - armOut*armOut);
-  const out = armOut + (C.FORM_OUT - armOut)*form, z = armZ + (C.FORM_Z - armZ)*form + C.P_JUMP*h;
+  const out = armOut + (C.FORM_OUT - armOut)*form, z = armZ + (C.FORM_Z - armZ)*form + P.reachD + (C.P_JUMP + P.shotJumpD)*h;
   let x = P.x + dir.x*out, y = P.y + dir.y*out;
   const side = clamp(((x - P.x)*f.r.x + (y - P.y)*f.r.y)/C.REACH, -1, 1);
   // The hand keeps the ball out from under the rim, where a ball let go has nowhere to go but up into it: the lower
@@ -415,7 +441,7 @@ function shotAt(t, o) {
   const air = Math.hypot(o.av.x, o.av.y), aim = aimOf(P, f), along = o.av.x*f.u.x + o.av.y*f.u.y, assistK = 1 - params.aAssist/100;
   const con = quick ? floaterContest() : jumperContest(), c = con.c*far;   // at the rim a defender is a body and an arm, nothing else
   const clean = cleanLook(false, Math.max(o.v0, air))*form.jumper;
-  const hangMs = t === null ? (o.hangMs || 0) : Math.max(0, t - C.IDEAL);            // past the top of the jump is a hang: it costs control
+  const hangMs = t === null ? (o.hangMs || 0) : Math.max(0, t - idealMs());            // past the top of the jump is a hang: it costs control
   const fin = SIT.finishScatter({ speed: o.v0, vPerp: o.vp0, side: o.ball.side, hangMs, euro: o.euro || 0, limit: params.layupSpeed, dist: o.finish ? f.dist : 0, hook: o.hook });
   // a turnaround: what is still to turn when it is let go, and the turning already done, cost a jumper touch
   const turnIn = form.jumper*(C.SQUARE_IN*(1 - Math.cos(o.square || 0))/2 + C.TURN_IN*(o.turned || 0)/Math.PI);
@@ -444,7 +470,7 @@ function nameOf(s, dunk, upMs) {
   if (dunk) return "Dunk";
   if (s.near >= 0.5 && s.hook) return "Hook shot";
   if (s.near >= 0.5) {
-    const how = P.y < HOOP.y - 0.2 ? "Reverse layup" : s.hangMs > 80 ? "Hanging layup" : upMs < C.IDEAL - 130 ? "Scoop" : "Layup";
+    const how = P.y < HOOP.y - 0.2 ? "Reverse layup" : s.hangMs > 80 ? "Hanging layup" : upMs < idealMs() - 130 ? "Scoop" : "Layup";
     return how;
   }
   if (s.quick) return "Floater";
@@ -545,7 +571,7 @@ function jumpMove(dt) {
     if (P.up*1000 < C.LOAD) { const f = frame(P); shot.line = lineFor(shot.quick, shot.avx, shot.avy, f, nearOf(shot.finish, f.dist)); }
     shot.t = P.up*1000;
   }
-  if (P.up*1000 >= C.LOAD + 2*C.RISE) {
+  if (P.up*1000 >= landMs()) {
     Object.assign(P, { up: -1, h: 0, land: C.AIR_LAND });
     if (shot.state === "shooting") travel();
   }
@@ -598,7 +624,7 @@ function letGo() {
     fl.value = three ? 3 : 2;
     g.last = { ...common, kind, name: nameOf(s, false, shot.t), out, foul, odds, three, e: s.e, eEff: s.eEff, q: s.q, quick: s.quick, near: s.near,
                aim: s.aim, con: s.con, sig: s.sig, assistK: s.assistK, fade: s.far > 0.5 && !s.quick && fadeOf(P.vx, P.vy, f),
-               air: s.air, airIn: airScatter(s.air), hangMs: s.hangMs, line: s.line, shift: s.line - (s.quick ? C.FL_IDEAL : C.IDEAL),
+               air: s.air, airIn: airScatter(s.air), hangMs: s.hangMs, line: s.line, shift: s.line - (s.quick ? C.FL_IDEAL : idealMs()), top: idealMs(),
                rimMode: params.rimOn ? R.mode : "off" };
   }
   fl.fouled = !!foul;
@@ -1432,14 +1458,15 @@ function looseTick() {
   for (const body of [P, ...defenders()]) {
     if (b.toucher && body === g[b.toucher] && b.t < b.touchT + RULES.TOUCH_LOCK) continue;   // they batted it; they haven't got hold of it
     if (body === P && P.up >= 0) continue;                             // still coming down from their own shot
-    const reach = RULES.CATCH_Z + SIT.SITU.HAND_JUMP*body.h, d = Math.hypot(body.x - bp.x, body.y - bp.y);
-    if (bp.z <= reach && d <= RULES.CATCH_R && (!best || d < best.d)) best = { body, d };
+    const reach = RULES.CATCH_Z + body.reachD + (SIT.SITU.HAND_JUMP + body.jumpD)*body.h, d = Math.hypot(body.x - bp.x, body.y - bp.y);
+    if (bp.z <= reach && d <= RULES.CATCH_R*body.len && (!best || d < best.d)) best = { body, d };
   }
   // the AI's defenders go up for it when it is about to come within a jump's reach
   for (const body of defenders()) {
     if ((g.duo && body === D) || body.jumpT >= 0 || body.land > 0 || fl.looseT < params.react/1000) continue;
     const soon = pathAt(b, b.t + 0.2);
-    if (Math.hypot(body.x - soon.x, body.y - soon.y) <= RULES.CATCH_R && soon.z > RULES.CATCH_Z && soon.z <= RULES.CATCH_Z + SIT.SITU.HAND_JUMP*0.9) body.jumpT = 0;
+    const top = RULES.CATCH_Z + body.reachD;
+    if (Math.hypot(body.x - soon.x, body.y - soon.y) <= RULES.CATCH_R*body.len && soon.z > top && soon.z <= top + (SIT.SITU.HAND_JUMP + body.jumpD)*0.9) body.jumpT = 0;
   }
   if (!best) return;
   if (best.body === P) {                                               // the offense has it back: play on with a fresh clock
@@ -1514,16 +1541,16 @@ function previewNow() {
   const quick = up ? shot.quick : read === "floater", line = up ? shot.line : lineFor(quick, av.x, av.y, f, near);
   const now = airBall(), dunk = up && canDunk(now);
   // the ball as it will be at the top of the jump, until the jump is past it
-  const ball = up && shot.t >= C.IDEAL ? now : airBall(up ? P.lift : liftAt(v0));
+  const ball = up && shot.t >= idealMs() ? now : airBall(up ? P.lift : liftAt(v0));
   // out of the post: the turn still to come by the line, and all the turning there will have been
   const left = up ? squareNow() : squareNow(drib.faceA), toGo = Math.max(0, (line - (up ? shot.t : 0))/1000);
   const square = up && shot.t >= line ? left : Math.max(0, left - C.TURN*toGo), turned = (up ? shot.turned || 0 : 0) + (left - square);
   const o = { ball, av, v0, vp0: up ? shot.vPerpG : P.vx*f.r.x + P.vy*f.r.y, euro: up ? shot.euro : hold.state === "steps" ? hold.euro : 0,
-              bump: up && shot.bump, finish, quick, line, hangMs: up ? Math.max(0, shot.t - C.IDEAL) : 0,
+              bump: up && shot.bump, finish, quick, line, hangMs: up ? Math.max(0, shot.t - idealMs()) : 0,
               hook: up ? shot.hook : !!cxNow.hook, square, turned };
   const s = shotAt(null, o);
   const cx = { kind: dunk ? "dunk" : near >= 0.5 ? "layup" : quick ? "floater" : "jumper", note: "", hook: o.hook, turnaround: s.turnIn > 0.3, clean: s.clean, air: s.air, line,
-               shift: line - (quick ? C.FL_IDEAL : C.IDEAL), fade: near < 0.5 && !quick && fadeOf(av.x, av.y, f) };
+               shift: line - (quick ? C.FL_IDEAL : idealMs()), top: idealMs(), fade: near < 0.5 && !quick && fadeOf(av.x, av.y, f) };
   const live = { cx, f, con: s.con, sig: s.sig, near, quick, ball: now, three: isThree(up ? { x: shot.gx, y: shot.gy } : P) };
   if (dunk) {
     const met = dunkShot(now, handSpecs()).res;                         // nothing rolled: with the arms where they are now, it goes or it is met

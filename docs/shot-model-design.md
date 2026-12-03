@@ -522,7 +522,7 @@ There are no ratings left. What used to be a 40 to 99 number per skill is now th
 | Ball handling, on-ball quickness | The AI's read of the handler | 260 ms | Reaction belongs to the person; dribble height and rhythm from height |
 | On-ball quickness | The AI's top speed, with acceleration following | 13 ft/s | The defender's frame |
 | On-ball steals, ball handling | How long the ball must be left open before the AI reaches, and the wait before another | 1.8 s, 3 s | Hand reach from wingspan |
-| On-ball length | The defender's contest reach, still a multiplier | 1.0× | Wingspan |
+| On-ball length | Gone. Now the defender's wingspan: their arm length as a share of the anchor's multiplies the contest | | Wingspan (done) |
 
 The change kept every default exactly: the scripted replay is identical at all 49 checkpoints.
 
@@ -551,7 +551,7 @@ The output of this step is a 4 × 4 matrix (shooter against defender) of contest
 ### Build plan
 
 1. **Frame module:** pure functions from a frame to every derived value, with tests that the anchor reproduces today's constants exactly and that each relationship moves the right way (taller means a slower and higher release, and so on).
-2. **Shooting from frames:** release time and height, contest hands and jumps, blocks. Replace the fade scatter and contest reach settings.
+2. **Shooting from frames:** release time and height, contest hands and jumps, blocks. Replace the fade scatter and contest reach settings. *Done:* the top of the jump (the jumper's line, and where a finish starts to hang) is 520 ms + 8 per inch; the release is higher by the reach difference plus 0.37 of the vertical difference; defenders' hands stand at 8.2 ft plus the reach difference, with arms of 2.6 ft × wingspan share, and jump 2.2 ft plus 0.75 of the vertical difference (contests, blocks and rebounds alike). A contest is also scaled by how the hand sits against the ball: a third more or less for every 3 ft the defender's reach and jump are above or below the shooter's release, against two anchors, within 0.5× and 1.5×. The fade scatter stays universal, as the table above says. The quick line (330 ms) is unchanged for now. From 3 ft in a standing shooter's face: big over guard contest 0.29 (42%), two anchors 0.54 (31%), guard over big 0.82 (19%). The rim protector is now the Big preset, not hand-set values: its hand tops out at 11.04 ft against 11.1 before, and its contest length is 1.11× against 1.2×.
 3. **Movement and dribbling from frames:** speed and acceleration, dribble height, rhythm and reach, contact by mass. Replace the AI's read, speed and reach settings.
 4. **Finishing and dunks from frames:** release reach and extension, dunk eligibility, poster duels. Replace the layup speed limit and the rule that everyone can dunk.
 5. **Balance pass:** build the archetype matrix and tune until no frame dominates.

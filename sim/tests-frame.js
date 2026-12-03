@@ -44,6 +44,56 @@ ftest("The archetypes: the guard is quickest and leaps highest, the big reaches 
   return ["guard", "wing", "long", "big"].map(k => { const d = FR.derive(P[k]); return `${P[k].name}: reach ${FR.feetIn(d.reach)}, vertical ${d.vertical.toFixed(0)} in, speed ×${d.speedK.toFixed(2)}`; }).join("; ");
 });
 
+// ---------- In the game ----------
+const GM = require("./game.js");
+const RIM = GM.HOOP, AIM = { x: RIM.x, y: RIM.y };
+// A standing jumper from the start spot with the on-ball defender set `gap` ft in front, let go `ms` after the press
+// (or on the shooter's own line). Returns the shot's line, its contest and make chance as let go, and the game.
+function faceUp(frames, { gap = 3, ms = null, seed = 5 } = {}) {
+  const g = GM.create({ seed, frames });
+  GM.setDefender(g, "rimOn", false);
+  for (let i = 0; i < 60; i++) GM.step(g, AIM);
+  Object.assign(g.D, { x: g.P.x, y: g.P.y - gap, vx: 0, vy: 0 });
+  GM.step(g, { ...AIM, shot: true });
+  let odds = null;
+  for (let i = 1; i < 200 && g.shot.state === "shooting"; i++) {
+    const at = ms === null ? g.shot.line : ms;
+    if (g.shot.t + GM.TICK*1000 > at) { odds = GM.releaseOdds(g); GM.step(g, AIM); break; }
+    GM.step(g, { ...AIM, shot: true });
+  }
+  return { line: g.shot.line ?? g.last.line, odds, g };
+}
+
+ftest("In the game an anchor is the game as it was, and the rim protector is a big", () => {
+  const g = GM.create({ seed: 1 }), a = GM.create({ seed: 1, frames: { P: FR.FRAME.ANCHOR, D: FR.FRAME.ANCHOR } });
+  GM.step(g, AIM); GM.step(a, AIM);
+  for (const x of [g, a]) {
+    check(x.P.riseMs === GM.C.RISE && x.P.reachD === 0 && x.P.shotJumpD === 0, `handler ${JSON.stringify(x.P)}`);
+    check(x.D.stand === 8.2 && x.D.len === 1 && x.D.arm === 2.6 && x.D.jumpD === 0, `defender ${JSON.stringify(x.D)}`);
+  }
+  const big = FR.derive(FR.PRESETS.big);
+  check(Math.abs(g.R.stand - (8.2 + big.dReach)) < 1e-9 && g.R.len === big.armK && g.R.jumpD < 0, `rim protector ${JSON.stringify(g.R)}`);
+  return `rim protector: hand up at ${g.R.stand.toFixed(2)} ft standing, ${(g.R.stand + 2.2 + g.R.jumpD).toFixed(2)} ft at the top of a jump, length ${g.R.len.toFixed(2)}×`;
+});
+
+ftest("A taller shooter's release line is later, and the anchor's line is early for them", () => {
+  const P = FR.PRESETS, guard = faceUp({ P: P.guard }, { gap: 12 }), wing = faceUp({ P: P.wing }, { gap: 12 }), big = faceUp({ P: P.big }, { gap: 12 });
+  check(wing.line === GM.C.IDEAL && guard.line === GM.C.IDEAL - 40 && big.line === GM.C.IDEAL + 56, `lines ${guard.line} / ${wing.line} / ${big.line} ms`);
+  const early = faceUp({ P: P.big }, { gap: 12, ms: GM.C.IDEAL });
+  check(early.g.last.e < -GM.C.PERFECT_MS - 20 && Math.abs(big.g.last.e) <= GM.C.PERFECT_MS, `the big let go ${Math.round(early.g.last.e)} ms off at 520, ${Math.round(big.g.last.e)} ms on their own line`);
+  return `release lines ${guard.line}, ${wing.line} and ${big.line} ms; the big at 520 ms is ${-Math.round(early.g.last.e)} ms early`;
+});
+
+ftest("A defender in your face: a big shoots over a guard, and a guard shooting over a big is buried", () => {
+  const P = FR.PRESETS, c = (s, d) => faceUp({ P: P[s], D: P[d] }).odds;
+  const bg = c("big", "guard"), ww = c("wing", "wing"), gb = c("guard", "big"), gg = c("guard", "guard"), bb = c("big", "big");
+  const plain = faceUp({}).odds;
+  check(Math.abs(ww.c - plain.c) < 1e-12 && ww.make === plain.make, `two anchors ${ww.c} against the game as it was ${plain.c}`);
+  check(bg.c < gg.c && bg.c < ww.c && gb.c > ww.c && gb.c > bb.c, `contests: big over guard ${bg.c.toFixed(2)}, guards ${gg.c.toFixed(2)}, anchors ${ww.c.toFixed(2)}, bigs ${bb.c.toFixed(2)}, guard over big ${gb.c.toFixed(2)}`);
+  check(bg.make > ww.make && ww.make > gb.make, `makes ${bg.make}, ${ww.make}, ${gb.make}`);
+  return `from 3 ft, contest (make): big over guard ${bg.c.toFixed(2)} (${Math.round(bg.make*100)}%), anchors ${ww.c.toFixed(2)} (${Math.round(ww.make*100)}%), guard over big ${gb.c.toFixed(2)} (${Math.round(gb.make*100)}%)`;
+});
+
 if (require.main === module) {
   let pass = 0;
   for (const t of frameTests) {

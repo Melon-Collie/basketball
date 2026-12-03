@@ -365,6 +365,7 @@ rtest("A dunk met at the rim is a live ball; left alone it is whistled dead and 
   const g = floor(game(10, { defenders: false }));
   until(g, TOWARD, x => distance(x) <= 7);
   GM.setDefender(g, "rimOn", true);
+  g.R.fr = { h: 84, w: 92, lb: 230 };                              // a big who gets up: the rule is what is being tried, not the reach
   for (let i = 0; i < 80 && !(g.last && g.last.kind === "dunk"); i++) {       // the rim protector in the way, at the top of a jump
     const u = { x: (RIM.x - g.P.x)/distance(g), y: (RIM.y - g.P.y)/distance(g) };
     // just touching once the dunker has moved this tick: bodies can't overlap, and the arm is what is being tried
