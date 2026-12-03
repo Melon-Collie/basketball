@@ -94,6 +94,22 @@ ftest("A defender in your face: a big shoots over a guard, and a guard shooting 
   return `from 3 ft, contest (make): big over guard ${bg.c.toFixed(2)} (${Math.round(bg.make*100)}%), anchors ${ww.c.toFixed(2)} (${Math.round(ww.make*100)}%), guard over big ${gb.c.toFixed(2)} (${Math.round(gb.make*100)}%)`;
 });
 
+ftest("Off the dribble: a guard gets going sooner and bounces it lower and quicker; a big is slower, heavier and wider", () => {
+  const go = fr => {
+    const g = GM.create({ seed: 3, frames: { P: fr, D: fr } }); GM.setDefender(g, "rimOn", false); GM.setDefender(g, "defOn", false);
+    for (let i = 0; i < 30; i++) GM.step(g, AIM);
+    const y0 = g.P.y; let n = 0, top = 0;
+    while (y0 - g.P.y < 15 && n < 600) { GM.step(g, { ...AIM, u: true }); n++; top = Math.max(top, Math.hypot(g.P.vx, g.P.vy)); }
+    return { s: n*GM.TICK, top, bounce: g.drib.top, period: g.drib.period, m: g.P.m, r: g.P.r, dTop: GM.C.DSPEED*g.D.speedK };
+  };
+  const P = FR.PRESETS, gd = go(P.guard), w = go(P.wing), b = go(P.big), plain = go(null);
+  check(w.s === plain.s && w.top === plain.top && w.period === plain.period && w.m === 1 && w.r === GM.C.BODY.P, "the anchor moves as before");
+  check(gd.s < w.s && w.s < b.s && gd.top > w.top && w.top > b.top, `15 ft in ${gd.s.toFixed(2)} / ${w.s.toFixed(2)} / ${b.s.toFixed(2)} s`);
+  check(gd.bounce < w.bounce && w.bounce < b.bounce && gd.period < w.period && w.period < b.period, "the dribble's height and rhythm follow height");
+  check(b.m > w.m && w.m > gd.m && b.r > w.r && w.r > gd.r && gd.dTop > b.dTop, "mass, width, and a defender's speed follow the body");
+  return `15 ft from a stop: guard ${gd.s.toFixed(2)} s, wing ${w.s.toFixed(2)} s, big ${b.s.toFixed(2)} s (tops ${gd.top.toFixed(1)}, ${w.top.toFixed(1)}, ${b.top.toFixed(1)} ft/s); bounce ${gd.bounce.toFixed(2)} / ${b.bounce.toFixed(2)} ft every ${Math.round(gd.period)} / ${Math.round(b.period)} ms`;
+});
+
 if (require.main === module) {
   let pass = 0;
   for (const t of frameTests) {

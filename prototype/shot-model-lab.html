@@ -245,7 +245,6 @@ dd small{color:var(--muted)}
         <div class="slider"><label for="stepUp">Rim protector steps up <output id="o-stepUp"></output></label><input id="stepUp" type="range" min="0" max="100" step="5" value="50"><div class="hint">How readily the big comes out to help, conceding the lane: at 50%, once you are level with your defender. 0% never, 100% always.</div></div>
         <div class="slider"><label for="sag">Guarding distance <output id="o-sag"></output></label><input id="sag" type="range" min="3" max="12" step="0.5" value="4.5"></div>
         <div class="slider"><label for="readMs">AI’s read of you <output id="o-readMs"></output></label><input id="readMs" type="range" min="120" max="400" step="10" value="260"><div class="hint">How old the defender’s picture of you is. The higher, the further a change of direction leaves it behind.</div></div>
-        <div class="slider"><label for="aiSpeed">AI top speed <output id="o-aiSpeed"></output></label><input id="aiSpeed" type="range" min="11" max="15" step="0.25" value="13"><div class="hint">On the ball. A quicker defender also gets going sooner. You dribble at 13.5 ft/s.</div></div>
         <div class="slider"><label for="reachWait">AI reaches after <output id="o-reachWait"></output></label><input id="reachWait" type="range" min="0.4" max="4" step="0.1" value="1.8"><div class="hint">How long the ball has to be left open at the end of the defender’s reach before it goes for it. Right under its nose, a tenth of that.</div></div>
         <div class="slider"><label for="reachEvery">AI reaches again after <output id="o-reachEvery"></output></label><input id="reachEvery" type="range" min="1" max="6" step="0.5" value="3"><div class="hint">The wait between one reach and the next.</div></div>
         <div class="slider"><label for="react">AI sees a shot after <output id="o-react"></output></label><input id="react" type="range" min="100" max="500" step="10" value="250"><div class="hint">Also sets roughly when shot blockers leave their feet on a finish.</div></div>
@@ -918,7 +917,7 @@ $("rules").addEventListener("change", e => {
 const fmt = {
   tAssist: v => `±${v} ms`, bonus: v => `${v}%`, fadeIn: v => `${(+v).toFixed(1)} in`, aAssist: v => `${v}%`, drift: v => `${(+v).toFixed(1)}×`,
   layupSpeed: v => `${(+v).toFixed(1)} ft/s`, stepUp: v => `${v}%`, sag: v => `${(+v).toFixed(1)} ft`,
-  readMs: v => `${v} ms`, aiSpeed: v => `${(+v).toFixed(2)} ft/s`, reachWait: v => `${(+v).toFixed(1)} s`, reachEvery: v => `${(+v).toFixed(1)} s`,
+  readMs: v => `${v} ms`, reachWait: v => `${(+v).toFixed(1)} s`, reachEvery: v => `${(+v).toFixed(1)} s`,
   react: v => `${v} ms`
 };
 for (const k of Object.keys(fmt)) {

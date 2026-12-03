@@ -45,11 +45,11 @@ const C = {
   UNDER_LOW: 2.0, UNDER_HIGH: 1.35,   // ft from the rim's center the hand keeps a ball that is 9 ft up or lower, and one 10 ft up
   KEEP_OUT: 1.0,                 // nobody's center gets closer to the rim's than this
   BUMP_IN: 2, BUMP_REF: 7,       // in of scatter from a body met on the way up, for a meeting that took BUMP_REF ft/s off the shooter (scaled, up to 1.5 times)
-  // Bodies meeting (see there). Bodies are MASS each until frames. A body on its feet and slower than BRACE_V ft/s is
+  // Bodies meeting (see there). The anchor's mass is MASS; a body's own is its frame's (m). A body on its feet and slower than BRACE_V ft/s is
   // set, and counts as up to BRACE times its mass when something runs into it. Pressed together, each pushes toward
   // where it wants to be with LEG ft/s² of leg drive, or HOLD times that to stay where it is.
   MASS: 1, BRACE: 10, BRACE_V: 2, LEG: 32, HOLD: 1.5,
-  BODY: { P: 0.85, D: 0.85, R: 1.35 },   // ft: half of how close two bodies' centers can get; the rim protector is a big
+  BODY: { P: 0.85, R: 1.35 },   // ft: half of how close two bodies' centers can get, for the anchor (r grows with the root of mass); the rim protector covers more
   CHARGE_V: 2, CHARGE_SET: 1.5, RESTRICTED: 4,   // a charge: flying this fast into a defender moving slower than this, who is at least this far from the rim
   KT: 0.09,                      // in of depth bias per ms of post-assist timing error
   PSPEED: 15, PACC: 70,
@@ -60,7 +60,7 @@ const C = {
   // dribbling
   STEP_T: 0.2, GATHER_SPEED: 6,   // gather steps
   DROP_LEN: 2.4, DROP_AROUND: 1.25, // a drop step: ft a step, and how far (radians) off the line to the defender the first one has to be to go round them
-  ARM: 2.6, SHOULDER: 0.75,       // hands: reach from each shoulder (will come from wingspan)
+  ARM: 2.6, SHOULDER: 0.75,       // hands: reach from each shoulder, for the anchor (a body's own is arm, from wingspan)
   DEF_SPEED: 14, DEF_ACC: 60, STEAL_R: 0.55,                               // a player on defense: top speed, acceleration, and how close a hand must get to the ball
   // The post stance (Space, held, on the dribble): back to the defender, at most POST_SPEED ft/s, the ball bounced
   // POST_TOP ft high and at most POST_REACH ft out, on the far side. The body turns at TURN rad/s, into it and out.
@@ -120,10 +120,10 @@ function create(opts = {}) {
     //   tAssist ms, bonus %, aAssist %, drift x       the shot: free timing error, what a perfect release tightens, aim help, how far momentum moves the release line
     //   fadeIn in                                      scatter that moving at 5 ft/s in the air adds to a jumper (a fadeaway's speed)
     //   layupSpeed ft/s                                the speed a layup can be taken at under control
-    //   readMs ms, aiSpeed ft/s                        the AI on the ball: how old its picture of the handler is, and its top speed
+    //   readMs ms                                      the AI on the ball: how old its picture of the handler is
     //   reachWait s, reachEvery s                      the AI's reach: how long the ball must have been left open at the end of its reach, and the wait before another
     //   stepUp %, sag ft, react ms                     the AI's help, its cushion, how late it sees a shot
-    params: { tAssist: 15, bonus: 30, aAssist: 40, drift: 0, fadeIn: 2, layupSpeed: 11.4, readMs: 260, aiSpeed: 13, reachWait: 1.8, reachEvery: 3, stepUp: 50,
+    params: { tAssist: 15, bonus: 30, aAssist: 40, drift: 0, fadeIn: 2, layupSpeed: 11.4, readMs: 260, reachWait: 1.8, reachEvery: 3, stepUp: 50,
               defOn: true, rimOn: true, sag: 4.5, react: 250 },
     // The ball handler. up: s into a jump with the ball, or -1; v0x, v0y: the velocity they arrived with; lift: how
     // much of a full jump this one is. h: how high they are, 0 to 1. jumpT, land: a jump for a loose ball, as for a defender.
@@ -183,6 +183,11 @@ function use(game) {
 //   jumpD      ft more than the anchor that a hand gains in a jump (contests, blocks, rebounds)
 //   shotJumpD  ft more than the anchor that a jump shot's release gains in the air
 //   riseMs     ms from leaving the floor to the top of the jump: a jumper's release, later for a taller body
+//   speedK, accK, reachK   top speed; acceleration, stopping and cutting; and how far a hand reaches out, as shares
+//              of the anchor's. The rim protector's moves and hands were tuned for a big, so its shares are against the
+//              Big preset's: by default it plays as it did
+//   m, r       mass as a share of the anchor's (contact), and half the body's width, ft, which grows with the root of it
+//   bounceK, rhythmK   the dribble's height and how long a bounce takes, as shares of the anchor's
 const VERT_A = FRX.verticalIn(FRX.FRAME.ANCHOR);
 const frameOf = b => b.fr || (b === R ? FRX.PRESETS.big : FRX.FRAME.ANCHOR);
 function fitBody(b) {
@@ -191,6 +196,10 @@ function fitBody(b) {
   b.len = k.armK; b.arm = SIT.SITU.ARM*k.armK;
   b.jumpD = C.HAND_JUMP_K*dv; b.shotJumpD = C.SHOT_JUMP_K*dv;
   b.riseMs = C.RISE + k.releaseMs;
+  const tuned = b === R ? FRX.body(FRX.PRESETS.big) : null;
+  b.speedK = k.speedK/(tuned ? tuned.speedK : 1); b.accK = k.accK/(tuned ? tuned.accK : 1); b.reachK = k.armK/(tuned ? tuned.armK : 1);
+  b.m = C.MASS*k.massK; b.r = b === R ? C.BODY.R : C.BODY.P*Math.sqrt(k.massK);
+  b.bounceK = k.bounceK; b.rhythmK = k.rhythmK;
 }
 // The handler's jump: the top, where a jumper is let go, and when the feet come down, ms after the press.
 const idealMs = () => C.LOAD + P.riseMs;
@@ -377,7 +386,7 @@ function airBall(h = P.h) {
   const cx = c.x, cy = c.y, cd = Math.hypot(cx, cy);
   const dir = cd > 0.05 ? { x: cx/cd, y: cy/cd } : f.u;
   const form = clamp((cd - C.REACH)/(C.FORM_R - C.REACH), 0, 1);
-  const armOut = Math.min(cd, C.REACH), armZ = C.P_STAND - C.ARM + Math.sqrt(C.ARM*C.ARM - armOut*armOut);
+  const armOut = Math.min(cd, C.REACH), armZ = C.P_STAND - P.arm + Math.sqrt(P.arm*P.arm - armOut*armOut);
   const out = armOut + (C.FORM_OUT - armOut)*form, z = armZ + (C.FORM_Z - armZ)*form + P.reachD + (C.P_JUMP + P.shotJumpD)*h;
   let x = P.x + dir.x*out, y = P.y + dir.y*out;
   const side = clamp(((x - P.x)*f.r.x + (y - P.y)*f.r.y)/C.REACH, -1, 1);
@@ -675,7 +684,7 @@ function launchBall(f, dur, hmax) {
 // The on-ball defender's hand: where their cursor put it, or where the AI has it (see The defender's hand, below).
 function defHand() {
   if (D.hx !== undefined) return { x: D.hx, y: D.hy };
-  const tx = P.x - D.x, ty = P.y - D.y, tl = Math.hypot(tx, ty) || 1, reach = Math.min(0.85 + 0.75*D.hand, Math.max(0.3, tl - C.HAND_OFF));
+  const tx = P.x - D.x, ty = P.y - D.y, tl = Math.hypot(tx, ty) || 1, reach = Math.min((0.85 + 0.75*D.hand)*D.reachK, Math.max(0.3, tl - C.HAND_OFF));
   return { x: D.x + tx/tl*reach, y: D.y + ty/tl*reach };
 }
 const tightness = () => drib.hold;   // 1 = ball pulled in tight; follows the cursor continuously
@@ -729,15 +738,16 @@ function pullUpThreat() {
   const f = frame(P), sp = Math.hypot(P.vx, P.vy);
   const respect = C.PULLUP_RESPECT;
   const range = f.dist <= 27 ? 1 : clamp(1 - (f.dist - 27)/5, 0, 1);
-  const slow = 1 - clamp(sp/C.DRIB_SPEED, 0, 1);
+  const slow = 1 - clamp(sp/(C.DRIB_SPEED*P.speedK), 0, 1);
   return respect*range*slow*(0.35 + 0.65*tightness());
 }
 function updateDribble(dt) {
   const cd = Math.hypot(mouse.x - P.x, mouse.y - P.y);
   drib.hold += ((1 - clamp((cd - 2)/8, 0, 1)) - drib.hold)*Math.min(1, dt/0.1);   // the hand reacts now, not at the next bounce
-  const sf = clamp(Math.hypot(P.vx, P.vy)/C.DRIB_SPEED, 0, 1), tight = tightness();
-  drib.period = drib.post ? 330 : 430 - 110*sf + 190*tight*(1 - sf);     // slow and tight: the ball hangs at the top; in the post, low and quick
-  drib.top = drib.post ? C.POST_TOP : 3 + 1.2*tight*(1 - sf);
+  const sf = clamp(Math.hypot(P.vx, P.vy)/(C.DRIB_SPEED*P.speedK), 0, 1), tight = tightness();
+  // slow and tight: the ball hangs at the top; in the post, low and quick. A taller body bounces it higher, and slower
+  drib.period = (drib.post ? 330 : 430 - 110*sf + 190*tight*(1 - sf))*P.rhythmK;
+  drib.top = (drib.post ? C.POST_TOP : 3 + 1.2*tight*(1 - sf))*P.bounceK;
   drib.phase += dt*1000/drib.period;
   if (drib.phase >= 1) { drib.phase -= 1; newBounce(); }
 }
@@ -749,7 +759,7 @@ function newBounce() {
   // toward the cursor, but never straight ahead into the defender: at least 30 degrees to the ball side
   let ang = cd > 0.3 ? Math.atan2(latC, cdx*f.u.x + cdy*f.u.y) : drib.side*Math.PI/2;
   ang = drib.side > 0 ? clamp(ang, Math.PI/6, Math.PI - 0.2) : clamp(ang, -(Math.PI - 0.2), -Math.PI/6);
-  let len = C.REACH_MIN + (C.REACH_MAX - C.REACH_MIN)*clamp((cd - 2)/8, 0, 1);
+  let len = (C.REACH_MIN + (C.REACH_MAX - C.REACH_MIN)*clamp((cd - 2)/8, 0, 1))*P.len;
   if (drib.post) {                                                     // back to them: from the hip forward, never behind toward them
     ang = drib.side > 0 ? clamp(ang, 0.3, Math.PI/2 + 0.15) : clamp(ang, -(Math.PI/2 + 0.15), -0.3);
     len = Math.min(len, C.POST_REACH);
@@ -757,7 +767,7 @@ function newBounce() {
   const fw = Math.cos(ang)*len, lt = Math.sin(ang)*len;
   drib.from = drib.to;
   drib.to = { x: f.u.x*fw + f.r.x*lt, y: f.u.y*fw + f.r.y*lt };
-  { const o = shoulder(f, drib.side), t = reachFrom(o, P.x + drib.to.x, P.y + drib.to.y, C.ARM); drib.to = { x: t.x - P.x, y: t.y - P.y }; }
+  { const o = shoulder(f, drib.side), t = reachFrom(o, P.x + drib.to.x, P.y + drib.to.y, P.arm); drib.to = { x: t.x - P.x, y: t.y - P.y }; }
   drib.len = len;
   drib.crossing = drib.side !== oldSide;
   if (drib.crossing) drib.lastMove = "Crossover";
@@ -775,20 +785,20 @@ function handPositions() {
   const f = bodyFrame(), s = drib.side;
   if (hold.state !== "none") {                                    // held ball: both hands on it
     const b = heldBallPos();
-    return { L: reachFrom(shoulder(f, -1), b.x - f.r.x*0.3, b.y - f.r.y*0.3, C.ARM), R: reachFrom(shoulder(f, 1), b.x + f.r.x*0.3, b.y + f.r.y*0.3, C.ARM), guard: false };
+    return { L: reachFrom(shoulder(f, -1), b.x - f.r.x*0.3, b.y - f.r.y*0.3, P.arm), R: reachFrom(shoulder(f, 1), b.x + f.r.x*0.3, b.y + f.r.y*0.3, P.arm), guard: false };
   }
   const b = dribbleBallPos();
   let ballHand, offHand, guard = false;
   if (drib.crossing && drib.phase < 0.5) {
     // mid-crossover: the receiving hand reaches for the landing spot, the other follows through; nobody guards
-    ballHand = reachFrom(shoulder(f, s), P.x + drib.to.x, P.y + drib.to.y, C.ARM);
-    offHand = reachFrom(shoulder(f, -s), b.x, b.y, C.ARM);
+    ballHand = reachFrom(shoulder(f, s), P.x + drib.to.x, P.y + drib.to.y, P.arm);
+    offHand = reachFrom(shoulder(f, -s), b.x, b.y, P.arm);
   } else {
-    ballHand = reachFrom(shoulder(f, s), b.x, b.y, C.ARM);
+    ballHand = reachFrom(shoulder(f, s), b.x, b.y, P.arm);
     const o = shoulder(f, -s);
     if (params.defOn && Math.hypot(D.x - P.x, D.y - P.y) < 6) {   // off arm up between the defender's reach and the ball
       const h = defHand(), mx = (h.x + b.x)/2, my = (h.y + b.y)/2;
-      offHand = reachFrom(o, mx, my, 1.4); guard = true;
+      offHand = reachFrom(o, mx, my, 1.4*P.len); guard = true;
     } else offHand = { x: o.x + f.u.x*0.6, y: o.y + f.u.y*0.6 };
   }
   return s > 0 ? { R: ballHand, L: offHand, guard } : { L: ballHand, R: offHand, guard };
@@ -994,10 +1004,10 @@ const defLag = () => clamp(params.readMs/1000, 0.12, 0.4);
 
 function stepToward(def, tx, ty, maxS, acc, dt) {
   const dx = tx - def.x, dy = ty - def.y, dd = Math.hypot(dx, dy);
-  const want = Math.min(maxS, dd*4);
+  const want = Math.min(maxS*def.speedK, dd*4);   // maxS and acc are for the anchor (the rim protector's, for a big): the body scales them
   const wx = dd ? dx/dd*want : 0, wy = dd ? dy/dd*want : 0;
   def.wx = wx; def.wy = wy;                                           // where it wants to go, for contact
-  const ex = wx - def.vx, ey = wy - def.vy, el = Math.hypot(ex, ey), st = acc*dt;
+  const ex = wx - def.vx, ey = wy - def.vy, el = Math.hypot(ex, ey), st = acc*def.accK*dt;
   if (el <= st || el < 1e-9) { def.vx = wx; def.vy = wy; } else { def.vx += ex/el*st; def.vy += ey/el*st; }
 }
 function moveDef(def, dt) {
@@ -1022,7 +1032,7 @@ function moveDef(def, dt) {
 // restricted area is a charge, and anyone else costs the shot by how hard they were hit; on the glass, coming down
 // on someone's back is over the back.
 const massOf = b => b.m || C.MASS;
-const bodyR = b => b === P ? C.BODY.P : b === R ? C.BODY.R : C.BODY.D;
+const bodyR = b => b.r || (b === R ? C.BODY.R : C.BODY.P);
 const airborne = b => b === P ? (P.up >= 0 && P.up*1000 >= C.LOAD) || P.jumpT >= 0 : b.jumpT >= 0;
 const plantedness = (b, v) => airborne(b) ? 0 : clamp(1 - Math.hypot(v.x, v.y)/C.BRACE_V, 0, 1);
 // v0: each body's velocity as the tick began
@@ -1105,12 +1115,12 @@ function update(dt) {
     if (ballFree()) updateDribble(dt);
     if (P.jumpT >= 0) { P.vx *= Math.exp(-dt*3); P.vy *= Math.exp(-dt*3); }   // no steering in the air
     else {
-      const sp0 = Math.hypot(P.vx, P.vy), top = loose ? C.PSPEED : drib.post ? C.POST_SPEED : C.DRIB_SPEED;   // faster without the ball, chasing it down; a walk in the post
+      const sp0 = Math.hypot(P.vx, P.vy), top = (loose ? C.PSPEED : drib.post ? C.POST_SPEED : C.DRIB_SPEED)*P.speedK;   // faster without the ball, chasing it down; a walk in the post
       const tx = ax*top, ty = ay*top, dx = tx - P.vx, dy = ty - P.vy, dl = Math.hypot(dx, dy);
       P.wx = tx; P.wy = ty;                                            // where they want to go, for contact
       // explosive from a stop, tapering near top speed; stopping and cutting are sharper than starting
       const speedingUp = (ax || ay) && top > sp0 + 0.01;
-      const step = (speedingUp ? C.ACC0*(1 - 0.6*clamp(sp0/top, 0, 1)) : C.DECEL)*dt;
+      const step = (speedingUp ? C.ACC0*(1 - 0.6*clamp(sp0/top, 0, 1)) : C.DECEL)*P.accK*dt;
       if (dl <= step || dl < 1e-9) { P.vx = tx; P.vy = ty; } else { P.vx += dx/dl*step; P.vy += dy/dl*step; }
     }
   }
@@ -1119,7 +1129,7 @@ function update(dt) {
     if (P.jumpT >= 0.5) { P.jumpT = -1; P.h = 0; P.land = 0.45; } else P.h = Math.sin(Math.PI*P.jumpT/0.5);
   }
   if (P.land > 0) P.land -= dt;
-  const cap = C.PSPEED;
+  const cap = C.PSPEED*P.speedK;
   const sp = Math.hypot(P.vx, P.vy); if (sp > cap) { P.vx *= cap/sp; P.vy *= cap/sp; }
   P.x = clamp(P.x + P.vx*dt, FLOOR.x0, FLOOR.x1); P.y = clamp(P.y + P.vy*dt, FLOOR.y0, FLOOR.y1);
   { const hx = P.x - HOOP.x, hy = P.y - HOOP.y, hd = Math.hypot(hx, hy);
@@ -1159,7 +1169,7 @@ function update(dt) {
       // they are; off them it goes by where it saw them a reaction time ago, so when they spin out of it, it is still
       // leaning on where they were
       const touching = Math.hypot(D.x - P.x, D.y - P.y) < bodyR(P) + bodyR(D) + 0.15;
-      const c = postDefense(touching ? P : perceived(defLag())); tx = c.x; ty = c.y; maxS = params.aiSpeed; acc = C.DACC; D.threat = 0.3;
+      const c = postDefense(touching ? P : perceived(defLag())); tx = c.x; ty = c.y; maxS = C.DSPEED; acc = C.DACC; D.threat = 0.3;
     } else {
       // act on what they saw `lag` ago, extrapolated forward: a sudden change leaves them guessing wrong
       const lag = defLag(), s0 = perceived(lag) || { x: P.x, y: P.y, vx: 0, vy: 0, side: drib.side, threat: 0 };
@@ -1171,7 +1181,7 @@ function update(dt) {
       D.shade += (shadeT - D.shade)*Math.min(1, dt*8);
       D.threat = s0.dead ? 0.8 : s0.threat;
       tx = ex + pf.u.x*cushion + pf.r.x*D.shade; ty = ey + pf.u.y*cushion + pf.r.y*D.shade;
-      maxS = params.aiSpeed; acc = C.DACC + (params.aiSpeed - C.DSPEED)*10;      // a quicker defender also gets going sooner
+      maxS = C.DSPEED; acc = C.DACC;                                             // the defender's frame scales both (see stepToward)
     }
     if (D.jumpT < 0) stepToward(D, tx, ty, maxS, acc, dt);
     moveDef(D, dt);
@@ -1273,11 +1283,11 @@ function setHand(d, x, y, dt) {
 // The AI's hand. reaches: whether this defender goes for the ball (the on-ball defender does; the rim protector doesn't).
 function aiHand(d, dt, reaches) {
   const tx = P.x - d.x, ty = P.y - d.y, dist = Math.hypot(tx, ty) || 1;
-  const rest = Math.min(0.85 + 0.75*Math.max(d.hand, d.h), Math.max(0.3, dist - C.HAND_OFF));
+  const rest = Math.min((0.85 + 0.75*Math.max(d.hand, d.h))*d.reachK, Math.max(0.3, dist - C.HAND_OFF));
   let gx = d.x + tx/dist*rest, gy = d.y + ty/dist*rest;
   if (shot.state === "shooting" && P.up*1000 >= C.LOAD) {
     // A ball in the air: the hand goes to it, as far as the arm reaches, and stops short of the shooter's body.
-    const b = airBall(), bx = b.x - d.x, by = b.y - d.y, bd = Math.hypot(bx, by) || 1, r = Math.min(0.85 + 0.75*Math.max(d.hand, d.h), bd);
+    const b = airBall(), bx = b.x - d.x, by = b.y - d.y, bd = Math.hypot(bx, by) || 1, r = Math.min((0.85 + 0.75*Math.max(d.hand, d.h))*d.reachK, bd);
     gx = d.x + bx/bd*r; gy = d.y + by/bd*r;
     const ox = gx - P.x, oy = gy - P.y, od = Math.hypot(ox, oy);
     if (od < C.HAND_OFF) { gx = P.x + (od ? ox/od : -tx/dist)*C.HAND_OFF; gy = P.y + (od ? oy/od : -ty/dist)*C.HAND_OFF; }
@@ -1286,14 +1296,14 @@ function aiHand(d, dt, reaches) {
   if (reaches && d.reach) {                                            // going for it: the hand is out at the spot for a moment, then comes back
     d.reach.t += dt;
     if (d.reach.t >= C.REACH_T) { d.reach = null; d.reachCd = params.reachEvery; }
-    else { const rx = d.reach.x - d.x, ry = d.reach.y - d.y, rl = Math.hypot(rx, ry) || 1, r = Math.min(rl, 1.6); gx = d.x + rx/rl*r; gy = d.y + ry/rl*r; }
+    else { const rx = d.reach.x - d.x, ry = d.reach.y - d.y, rl = Math.hypot(rx, ry) || 1, r = Math.min(rl, 1.6*d.reachK); gx = d.x + rx/rl*r; gy = d.y + ry/rl*r; }
   } else if (reaches && !(d.reachCd > 0) && d.jumpT < 0 && shot.state === "idle" && ballFree() && graceOver()) {
     // It acts on what it saw a reaction time ago: a ball within reach, with neither an arm nor the handler's body
     // in front of it. One look is not enough: the ball has to have been left there, for longer the further away it
     // is. Then it reaches for where that ball would be now if the handler had done nothing since. If they have,
     // the hand finds an arm, or nothing.
     const lag = defLag(), was = perceived(lag), far = was ? Math.hypot(was.bx - d.x, was.by - d.y) : 99;
-    let open = !!was && was.open && g.simT - was.t <= lag + 0.05 && far <= 1.6 + C.STEAL_R;
+    let open = !!was && was.open && g.simT - was.t <= lag + 0.05 && far <= 1.6*d.reachK + C.STEAL_R;
     if (open) {                                                        // is their body on the way to it?
       const ax = was.bx - d.hx, ay = was.by - d.hy, t = clamp(((was.x - d.hx)*ax + (was.y - d.hy)*ay)/(ax*ax + ay*ay || 1), 0, 1);
       open = Math.hypot(d.hx + ax*t - was.x, d.hy + ay*t - was.y) >= C.BODY_R + 0.1;
@@ -1348,15 +1358,15 @@ function playerDefender(dt) {
   const i = g.defIn;
   if (D.jumpT < 0) {                                                   // no steering in the air
     const ax = (i.r ? 1 : 0) - (i.l ? 1 : 0), ay = (i.d ? 1 : 0) - (i.u ? 1 : 0), al = Math.hypot(ax, ay) || 1;
-    const ex = ax/al*C.DEF_SPEED - D.vx, ey = ay/al*C.DEF_SPEED - D.vy, el = Math.hypot(ex, ey), st = C.DEF_ACC*dt;
-    D.wx = ax/al*C.DEF_SPEED; D.wy = ay/al*C.DEF_SPEED;
+    const top = C.DEF_SPEED*D.speedK, ex = ax/al*top - D.vx, ey = ay/al*top - D.vy, el = Math.hypot(ex, ey), st = C.DEF_ACC*D.accK*dt;
+    D.wx = ax/al*top; D.wy = ay/al*top;
     if (el <= st) { D.vx += ex; D.vy += ey; } else { D.vx += ex/el*st; D.vy += ey/el*st; }
   }
   moveDef(D, dt);
   const cx = i.x - D.x, cy = i.y - D.y, far = Math.hypot(cx, cy), cd = far || 1, out = clamp((far - 1)/2, 0, 1);
   const px = P.x - D.x, py = P.y - D.y, pd = Math.hypot(px, py) || 1;
   D.hand = far < 0.5 ? 0 : Math.max(0, (cx*px + cy*py)/(cd*pd));
-  setHand(D, D.x + cx/cd*(0.85 + 0.75*out), D.y + cy/cd*(0.85 + 0.75*out), dt);
+  setHand(D, D.x + cx/cd*(0.85 + 0.75*out)*D.reachK, D.y + cy/cd*(0.85 + 0.75*out)*D.reachK, dt);
   handOnHandler();
 }
 function defenderJump() { if (D.jumpT < 0 && D.land <= 0) D.jumpT = 0; }

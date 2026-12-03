@@ -134,7 +134,7 @@ function handSpecs(p, defs, shotT, own = null) {
   for (let i = 0; i < defs.length; i++) {
     const d = defs[i], dist = Math.hypot(d.x - p.x, d.y - p.y);
     if (dist > SITU.HAND_RANGE) continue;
-    let dx = p.x - d.x, dy = p.y - d.y, reach = 0.85 + 0.75*Math.max(d.hand, d.h);
+    let dx = p.x - d.x, dy = p.y - d.y, reach = (0.85 + 0.75*Math.max(d.hand, d.h))*(d.reachK || 1);
     if ((own === true || d === own) && d.hx !== undefined) { dx = d.hx - d.x; dy = d.hy - d.y; reach = Math.hypot(dx, dy); }
     const dl = Math.hypot(dx, dy) || 1;
     const arm = d.arm || SITU.ARM;
