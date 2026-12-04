@@ -148,7 +148,7 @@ dd small{color:var(--muted)}
       <strong>Post up:</strong> hold <kbd>Space</kbd> on the dribble and you turn your back to the defender, with the ball low on your far hip (the cursor picks which) and no faster than a walk. Back into them to back them down: you can only move someone smaller. Let go of <kbd>Space</kbd> to face up, or let go while moving sideways to spin past their shoulder. It works anywhere. Jump out of it inside 10 ft for a hook: the cursor is the ball, so hold it high or out wide, away from their arm. Further out it is a turnaround jumper: you turn to the rim in the air, so let it go once you're square, and lean away as you go up to fade. Press <kbd>Shift</kbd> in it for a drop step: two big steps, the first round the defender's hip, the second on to the rim, then go up for a finish.<br>
       <strong>Gather:</strong> press <kbd>Shift</kbd> to pick up your dribble. On the move you get two gather steps: each foot follows WASD until it plants (a ghost circle shows where it will land), so you can steer it mid-step. Changing direction on the second step is a euro; letting go of WASD on the second step is a jump stop. The cursor holds the ball on the steps: out to either side, tucked in, or between. It moves at hand speed, never behind your back, and a defender's hand that gets to it takes it unless your body is in the way. Jump whenever you want to go up. Gathered while stopped, your dribble is dead: the cursor holds the ball and turns your body around the pivot foot, and WASD moves your free foot. The first foot you move is the one on the ball’s side. You can’t dribble again until you shoot.<br>
       <strong>Passing (two against two, under Tuning):</strong> the right mouse button passes to wherever your cursor is, which is also where your ball hand already is, so the defense can see it coming. Tap for a chest pass, double click for a bounce pass, hold for a lob (the longer the hold, the higher it goes, thrown when you let go). The ball leaves a fifth of a second after the press; in the air it goes at once. A pass that goes near a defender can be knocked away, or picked off if they had time to see it. Off the ball you play your own player: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> moves, the left button jumps, and the right button calls for the ball. Caught standing, you are in a triple threat; caught on the move, you are on gather steps with your dribble still there (<kbd>Shift</kbd> puts it on the floor). Your own player has a ring under them.<br>
-      <strong>On defense (You play both ends, under Tuning):</strong> when the other side has the ball, the AI plays it with the opponent’s body and you guard it with yours; a ring shows which player is you. <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> moves, the cursor is your hand and the left button jumps. Point the cursor at the handler for a hand up, which is what a contest reads; how far it is from you is how far you reach. A hand that gets to the ball with nothing in the way takes it, but one that swipes into their body or their off arm is a reach-in. Stand in front of a drive and let them run into you for a charge. It reads you, too: sag off and it shoots, crowd it and it drives or pump fakes, overplay one side and it crosses over, and a bigger body posts you up.<br>
+      <strong>On defense (AI opponent attacks on its possessions, under Tuning):</strong> when the other side has the ball, the AI plays it with the opponent’s body and you guard it with yours; a ring shows which player is you. <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> moves, the cursor is your hand and the left button jumps. Point the cursor at the handler for a hand up, which is what a contest reads; how far it is from you is how far you reach. A hand that gets to the ball with nothing in the way takes it, but one that swipes into their body or their off arm is a reach-in. Stand in front of a drive and let them run into you for a charge. It reads you, too: sag off and it shoots, crowd it and it drives or pump fakes, overplay one side and it crosses over, and a bigger body posts you up.<br>
       <strong>Close in without driving,</strong> from about 4 to 8 ft, a set shot is part finish: aim and timing matter less the closer you are.</p>
       <div class="stats" aria-live="polite">
         <div class="stat"><div class="v" id="sFG">0/0<small>–</small></div><div class="k">Field goals</div></div>
@@ -246,8 +246,8 @@ dd small{color:var(--muted)}
       <section>
         <h2>Tuning</h2>
         <label class="check" style="margin-top:0"><input id="rules" type="checkbox" checked> Game rules: score, shot clock, possessions</label>
-        <label class="check"><input id="bothEnds" type="checkbox" checked> You play both ends</label>
-        <p class="caption">Under the rules, on your own: when the other side has the ball the AI plays it with the opponent’s body, and you guard it with yours. Off, you have the ball every possession. One against one only, for now.</p>
+        <label class="check"><input id="bothEnds" type="checkbox" checked> AI opponent attacks on its possessions</label>
+        <p class="caption">Under the rules, on your own: when the other side has the ball the AI plays it with the opponent’s body, and you defend with yours. Off, you take every possession yourself, for both sides. One against one only, for now.</p>
         <div class="slider"><label for="aiMs">AI’s release <output id="o-aiMs"></output></label><input id="aiMs" type="range" min="0" max="80" step="5" value="30"><div class="hint">How far off the AI’s shot timing is, typically, when it has the ball. Lower is a better shooter.</div></div>
         <p class="sub-h">Jump shooting</p>
         <div class="slider"><label for="tAssist">Timing assist <output id="o-tAssist"></output></label><input id="tAssist" type="range" min="0" max="60" step="1" value="15"><div class="hint">Release error inside this window costs nothing.</div></div>
@@ -995,6 +995,7 @@ function setBody(side, f) {
     if (net && net.me === 1 && net.dc) send({ k: "frame", fr: frames[0] });   // the host deals the next game with it
   }
   if (!(net && net.live)) GM.setFrame(G, side, frames[side]);           // online a game's bodies are set when it is dealt
+  if (side === 1 && typeof saveSettings === "function") saveSettings();
   renderFrames();
 }
 framePicker(0); framePicker(1);
@@ -1014,16 +1015,50 @@ for (const k of Object.keys(fmt)) {
   el.addEventListener("input", sync); sync();
 }
 $("defOn").addEventListener("change", e => GM.setDefender(G, "defOn", e.target.checked));
-$("bothEnds").checked = params.bothEnds;
 $("bothEnds").addEventListener("change", e => { GM.setBothEnds(G, e.target.checked); clearLast(); renderBoard(); settle(); });
 // where the shot meter is drawn is the player's own choice, remembered by this browser where it can be
 $("meterAtCursor").checked = meterAtCursor;
 $("meterAtCursor").addEventListener("change", e => { meterAtCursor = e.target.checked; try { localStorage.setItem("shotLab.meterAtCursor", meterAtCursor ? "1" : "0"); } catch (err) { /* not remembered */ } });
-$("rimOn").addEventListener("change", e => GM.setDefender(G, "rimOn", e.target.checked));
-$("mateOn").addEventListener("change", e => {
-  GM.setMates(G, e.target.checked); $("rimOn").checked = params.rimOn; $("rimOn").disabled = e.target.checked; $("bothEnds").disabled = e.target.checked;
+// The rim protector as you set it. Two against two takes it over (it guards your teammate), and gives it back after.
+let rimChoice = $("rimOn").checked;
+$("rimOn").addEventListener("change", e => { rimChoice = e.target.checked; GM.setDefender(G, "rimOn", rimChoice); });
+function teams(on) {
+  GM.setMates(G, on);
+  if (!on) GM.setDefender(G, "rimOn", rimChoice);
+  $("rimOn").checked = params.rimOn; $("rimOn").disabled = on; $("bothEnds").disabled = on;
+}
+$("mateOn").addEventListener("change", e => { teams(e.target.checked); clearLast(); renderBoard(); settle(); });
+
+// ---------- Remembered settings ----------
+// Every setting under Tuning, and the opponent's body, is remembered by this browser where it can be, and put back
+// when the page opens and when an online game ends. A new game keeps them. ?lab still opens with the rules off.
+const SETTINGS_KEY = "shotLab.settings", OPP_KEY = "shotLab.frame.opponent";
+const CHECKS = ["rules", "bothEnds", "mateOn", "defOn", "rimOn"], SLIDERS = Object.keys(fmt);
+function saveSettings() {
+  if (net && net.live) return;                                       // online the settings are the host's, for that game
+  const o = {};
+  for (const k of CHECKS) o[k] = k === "rimOn" ? rimChoice : $(k).checked;
+  for (const k of SLIDERS) o[k] = +$(k).value;
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(o)); localStorage.setItem(OPP_KEY, JSON.stringify(frames[1])); } catch (e) { /* not remembered */ }
+}
+function loadSettings() { try { return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch (e) { return {}; } }
+// Put settings into the page and the game: the sliders, the defenders, two against two, both ends and the rules, then
+// one new game (or the lab's starting spots) with all of it in place.
+function applySettings(o) {
+  for (const k of SLIDERS) if (typeof o[k] === "number") { $(k).value = o[k]; params[k] = +$(k).value; $("o-" + k).textContent = fmt[k]($(k).value); }
+  const want = k => typeof o[k] === "boolean" ? o[k] : $(k).checked;
+  rimChoice = want("rimOn");
+  params.defOn = want("defOn"); $("defOn").checked = params.defOn;
+  params.bothEnds = want("bothEnds"); $("bothEnds").checked = params.bothEnds;
+  const mates = want("mateOn"); $("mateOn").checked = mates;
+  if (mates !== !!params.mateOn) teams(mates); else { if (!mates) params.rimOn = rimChoice; $("rimOn").checked = params.rimOn; $("rimOn").disabled = mates; $("bothEnds").disabled = mates; }
+  GM.setDefender(G, "defOn", params.defOn); if (!mates) GM.setDefender(G, "rimOn", rimChoice);
+  const rules = LAB ? false : want("rules"); $("rules").checked = rules;
+  GM.setRules(G, rules);                                              // a new game, or the lab, with everything above
+  CAM = G.flow.on ? CAMS.game : CAMS.lab; cam.x = P.x; cam.y = P.y - CAM.lead; resize();
   clearLast(); renderBoard(); settle();
-});
+}
+
 
 // ---------- Online: two players, one game each, kept together ----------
 // The two browsers talk directly over WebRTC, once they have been introduced (see Invite links, below).
@@ -1234,7 +1269,7 @@ function leave(why) {
   // a guest who found the host's game but never got through: the host's link is still good for another try
   if (!wasLive && lobby && lobby.host && lobby.open) { lobby.peer = null; lobby.con = null; return netSay(`${why} Your link still works if they want to try again.`); }
   closeLobby(); netSay(why); setOnlineUi(false);
-  if (wasLive) { G.duo = false; params.bothEnds = $("bothEnds").checked; for (const side of [0, 1]) GM.setFrame(G, side, frames[side]); GM.setDefender(G, "rimOn", true); $("rimOn").checked = true; GM.newGame(G); shownLast = G.lastSeq; shownStats = G.statsSeq; clearLast(); renderBoard(); }   // carry on alone against the AI
+  if (wasLive) { G.duo = false; for (const side of [0, 1]) GM.setFrame(G, side, frames[side]); applySettings(loadSettings()); shownLast = G.lastSeq; shownStats = G.statsSeq; }   // carry on alone, with your own settings
 }
 
 // ---------- Invite links ----------
@@ -1440,6 +1475,10 @@ function keepGoing() {
   } catch (e) { ticker = null; }                                        // no workers here: the other player waits, as before
 }
 document.addEventListener("visibilitychange", keepGoing);
+// your remembered settings, and the opponent's body, before the first frame (see Remembered settings)
+try { const f = JSON.parse(localStorage.getItem(OPP_KEY)); if (f && f.h) { frames[1] = FRL.clampFrame(f); GM.setFrame(G, 1, frames[1]); renderFrames(); } } catch (e) { /* the default */ }
+applySettings(loadSettings());
+for (const k of [...CHECKS, ...SLIDERS]) $(k).addEventListener("change", saveSettings);
 refreshLive(); renderStats(); renderBoard();
 if (!MIXED) requestAnimationFrame(loop);
 })();
