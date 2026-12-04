@@ -139,7 +139,7 @@ dd small{color:var(--muted)}
         <button id="newGame" type="button">New game</button>
       </div>
       <div class="court-box"><canvas id="court" tabindex="0" aria-label="Half court. Move with W A S D, aim with the mouse, press the mouse button to jump and let it go to shoot."></canvas></div>
-      <p class="help"><strong>The game:</strong> two sides take turns with the ball against the same defense, first to 21. You have 14 seconds to get a shot off. A miss is a live ball: run to it before a defender does and you keep the possession. A foul on a shot sends you to the line. Untick Game rules under Tuning for free shooting.<br>
+      <p class="help"><strong>The game:</strong> two sides take turns with the ball, first to 21. You have 14 seconds to get a shot off. A miss is a live ball: run to it before a defender does and you keep the possession. A foul on a shot sends you to the line. Untick Game rules under Tuning for free shooting.<br>
       <strong>Triple threat:</strong> every possession, and every rebound you catch, starts with the ball in your hands and your dribble still to come. From there you can go up and shoot, pump fake, jab or pivot with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> (they move your free foot, not you), or press <kbd>Shift</kbd> to put the ball on the floor and go. Once you pick it up again the dribble is gone.<br>
       <strong>Shooting:</strong> press the left mouse button to jump, and let it go to let the ball go. Every shot is the same jump: your legs load for a moment, then you are in the air for about 0.7 s. Come down still holding the ball and it is travelling. You carry half the speed you arrived with into the air, plus up to 5 ft/s the way you hold <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> as you take off, and nothing steers you after that. So hold away from the rim for a fadeaway, toward it for a runner, or against your own momentum to stop. A jumper off the dribble with no keys held is a <strong>pull-up</strong>: you stop dead and go straight up, while a defender who was backing off is still backing off. Let go before your feet leave the floor (a quick tap) and it is a pump fake: the ball goes up, you stay down, your dribble is dead (out of a triple threat you keep it), and a defender who bit may be in the air.<br>
       <strong>The release line:</strong> away from the rim, the ball has to be let go on the meter’s line. For most jumps that is the top of the jump: the set shot. Jump while driving at the rim from about 7 to 14 ft and the line is on the way up instead: a floater, off before a shot blocker is there, with more arc and less touch. The line does not move with you unless you turn up “Release line shift” in the settings. Moving costs touch, not aim: you never have to aim against your own momentum.<br>
@@ -148,6 +148,7 @@ dd small{color:var(--muted)}
       <strong>Post up:</strong> hold <kbd>Space</kbd> on the dribble and you turn your back to the defender, with the ball low on your far hip (the cursor picks which) and no faster than a walk. Back into them to back them down: you can only move someone smaller. Let go of <kbd>Space</kbd> to face up, or let go while moving sideways to spin past their shoulder. It works anywhere. Jump out of it inside 10 ft for a hook: the cursor is the ball, so hold it high or out wide, away from their arm. Further out it is a turnaround jumper: you turn to the rim in the air, so let it go once you're square, and lean away as you go up to fade. Press <kbd>Shift</kbd> in it for a drop step: two big steps, the first round the defender's hip, the second on to the rim, then go up for a finish.<br>
       <strong>Gather:</strong> press <kbd>Shift</kbd> to pick up your dribble. On the move you get two gather steps: each foot follows WASD until it plants (a ghost circle shows where it will land), so you can steer it mid-step. Changing direction on the second step is a euro; letting go of WASD on the second step is a jump stop. The cursor holds the ball on the steps: out to either side, tucked in, or between. It moves at hand speed, never behind your back, and a defender's hand that gets to it takes it unless your body is in the way. Jump whenever you want to go up. Gathered while stopped, your dribble is dead: the cursor holds the ball and turns your body around the pivot foot, and WASD moves your free foot. The first foot you move is the one on the ball’s side. You can’t dribble again until you shoot.<br>
       <strong>Passing (two against two, under Tuning):</strong> the right mouse button passes to wherever your cursor is, which is also where your ball hand already is, so the defense can see it coming. Tap for a chest pass, double click for a bounce pass, hold for a lob (the longer the hold, the higher it goes, thrown when you let go). The ball leaves a fifth of a second after the press; in the air it goes at once. A pass that goes near a defender can be knocked away, or picked off if they had time to see it. Off the ball you play your own player: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> moves, the left button jumps, and the right button calls for the ball. Caught standing, you are in a triple threat; caught on the move, you are on gather steps with your dribble still there (<kbd>Shift</kbd> puts it on the floor). Your own player has a ring under them.<br>
+      <strong>On defense (You play both ends, under Tuning):</strong> when the other side has the ball, the AI plays it with the opponent’s body and you guard it with yours; a ring shows which player is you. <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> moves, the cursor is your hand and the left button jumps. Point the cursor at the handler for a hand up, which is what a contest reads; how far it is from you is how far you reach. A hand that gets to the ball with nothing in the way takes it, but one that swipes into their body or their off arm is a reach-in. Stand in front of a drive and let them run into you for a charge. It reads you, too: sag off and it shoots, crowd it and it drives or pump fakes, overplay one side and it crosses over, and a bigger body posts you up.<br>
       <strong>Close in without driving,</strong> from about 4 to 8 ft, a set shot is part finish: aim and timing matter less the closer you are.</p>
       <div class="stats" aria-live="polite">
         <div class="stat"><div class="v" id="sFG">0/0<small>–</small></div><div class="k">Field goals</div></div>
@@ -231,9 +232,9 @@ dd small{color:var(--muted)}
         <p class="caption" style="margin-top:0">No ratings: you pick a body, and everything it does follows from height, wingspan and weight. Taller releases later and higher; longer arms reach further; heavier is harder to move but slower and lower off the floor.</p>
         <p class="sub-h">You</p>
         <div id="frame0"></div>
-        <p class="sub-h">On-ball defender</p>
+        <p class="sub-h">Opponent</p>
         <div id="frame1"></div>
-        <p class="caption">The rim protector is always a big. Online, each player brings their own body: it has the ball on offense and guards on defense.</p>
+        <p class="caption">Each body has the ball on its side’s possessions and guards on the other side’s. Playing both ends, the AI plays the opponent’s on offense; otherwise it only guards you. The rim protector is always a big. Online, each player brings their own body.</p>
       </section>
 
       <section>
@@ -245,6 +246,9 @@ dd small{color:var(--muted)}
       <section>
         <h2>Tuning</h2>
         <label class="check" style="margin-top:0"><input id="rules" type="checkbox" checked> Game rules: score, shot clock, possessions</label>
+        <label class="check"><input id="bothEnds" type="checkbox" checked> You play both ends</label>
+        <p class="caption">Under the rules, on your own: when the other side has the ball the AI plays it with the opponent’s body, and you guard it with yours. Off, you have the ball every possession. One against one only, for now.</p>
+        <div class="slider"><label for="aiMs">AI’s release <output id="o-aiMs"></output></label><input id="aiMs" type="range" min="0" max="80" step="5" value="30"><div class="hint">How far off the AI’s shot timing is, typically, when it has the ball. Lower is a better shooter.</div></div>
         <p class="sub-h">Jump shooting</p>
         <div class="slider"><label for="tAssist">Timing assist <output id="o-tAssist"></output></label><input id="tAssist" type="range" min="0" max="60" step="1" value="15"><div class="hint">Release error inside this window costs nothing.</div></div>
         <div class="slider"><label for="bonus">Perfect release bonus <output id="o-bonus"></output></label><input id="bonus" type="range" min="0" max="50" step="5" value="30"><div class="hint">How much a perfect release tightens the shooter’s own scatter. Contest scatter is untouched.</div></div>
@@ -311,7 +315,7 @@ if (MIXED) trouble("Your browser has mixed an old copy of this game with a new o
 window.addEventListener("error", e => trouble(`Something broke, and the game has stopped: ${e.message}. Reloading will start it again.`));
 const { C, HOOP, FADE_NAME, clamp, frame, footSpot, pathPoint } = GM;
 const LAB = new URLSearchParams(location.search).has("lab");   // ...html?lab opens straight into free shooting, with the game rules off
-const G = GM.create({ seed: Math.floor(Math.random()*4294967296), rules: !LAB });
+const G = GM.create({ seed: Math.floor(Math.random()*4294967296), rules: !LAB, bothEnds: true });   // alone you play both ends
 const { P, T: M, D, R, shot, hold, drib, stats, params } = G;   // M: the handler's teammate (T is the theme)
 window.shotLab = { game: G, get net() { return net; }, get ease() { return ease; }, get look() { return look; } };   // for the console and for tools/
 const handPositions = () => GM.handPositions(G), shoulder = (f, s) => GM.shoulder(G, f, s), stepFoot = k => GM.stepFoot(G, k);
@@ -617,8 +621,8 @@ function draw() {
     ctx.save(); ctx.globalAlpha = Math.min(0.9, live.con.c*1.1); ctx.strokeStyle = T.miss; ctx.lineWidth = ppf*0.18;
     ctx.beginPath(); ctx.arc(px, py, ppf*1.6, 0, 2*Math.PI); ctx.stroke(); ctx.restore();
   }
-  // two against two, a ring under your own player, so you can find them
-  if (params.mateOn) { const me = myBody(), [ux, uy] = S0(me.x + (ease[nameOf(me)] || ease.P).x, me.y + (ease[nameOf(me)] || ease.P).y);
+  // two against two, or playing both ends, a ring under your own player, so you can find them
+  if (params.mateOn || (params.bothEnds && G.flow.on && !G.duo)) { const me = myBody(), [ux, uy] = S0(me.x + (ease[nameOf(me)] || ease.P).x, me.y + (ease[nameOf(me)] || ease.P).y);
     ctx.save(); ctx.strokeStyle = T.accent; ctx.lineWidth = ppf*0.16; ctx.globalAlpha = 0.9;
     ctx.beginPath(); ctx.ellipse(ux, uy, ppf*1.35, ppf*0.85, 0, 0, 2*Math.PI); ctx.stroke(); ctx.restore(); }
   if (params.rimOn) drawDefender(R, "R", sideColor(1 - G.flow.offense));
@@ -978,8 +982,7 @@ function renderFrames() {
     $(`o-fr${side}w`).textContent = `${FRL.feetIn(f.w)} (${f.w >= f.h ? "+" : "−"}${Math.abs(f.w - f.h)} in)`;
     $(`o-fr${side}lb`).textContent = `${f.lb} lb`;
     $("frame" + side).querySelectorAll("button").forEach(el => el.setAttribute("aria-pressed", String(sameFrame(f, FRL.PRESETS[el.dataset.k]))));
-    const speed = (side === 0 ? C.DRIB_SPEED : C.DSPEED)*d.speedK;
-    $("frWhat" + side).textContent = `Reach ${FRL.feetIn(d.reach)}, vertical ${Math.round(d.vertical)} in, ${side === 0 ? "dribbling" : "sliding"} at up to ${speed.toFixed(1)} ft/s. `
+    $("frWhat" + side).textContent = `Reach ${FRL.feetIn(d.reach)}, vertical ${Math.round(d.vertical)} in, dribbling at up to ${(C.DRIB_SPEED*d.speedK).toFixed(1)} ft/s, sliding at ${(C.DEF_SPEED*d.speedK).toFixed(1)}. `
       + `A jumper tops out ${C.LOAD + C.RISE + d.releaseMs} ms after the press.`
       + (side === 0 && net && net.live ? " Changes count from the next game." : side === 1 && net && net.live ? " This is the other player’s body." : "");
   }
@@ -1003,7 +1006,7 @@ const fmt = {
   tAssist: v => `±${v} ms`, bonus: v => `${v}%`, fadeIn: v => `${(+v).toFixed(1)} in`, aAssist: v => `${v}%`, drift: v => `${(+v).toFixed(1)}×`,
   layupSpeed: v => `${(+v).toFixed(1)} ft/s`, stepUp: v => `${v}%`, sag: v => `${(+v).toFixed(1)} ft`,
   readMs: v => `${v} ms`, reachWait: v => `${(+v).toFixed(1)} s`, reachEvery: v => `${(+v).toFixed(1)} s`,
-  react: v => `${v} ms`, passAssist: v => `${v}%`
+  react: v => `${v} ms`, passAssist: v => `${v}%`, aiMs: v => `±${v} ms`
 };
 for (const k of Object.keys(fmt)) {
   const el = $(k), out = $("o-" + k);
@@ -1011,12 +1014,14 @@ for (const k of Object.keys(fmt)) {
   el.addEventListener("input", sync); sync();
 }
 $("defOn").addEventListener("change", e => GM.setDefender(G, "defOn", e.target.checked));
+$("bothEnds").checked = params.bothEnds;
+$("bothEnds").addEventListener("change", e => { GM.setBothEnds(G, e.target.checked); clearLast(); renderBoard(); settle(); });
 // where the shot meter is drawn is the player's own choice, remembered by this browser where it can be
 $("meterAtCursor").checked = meterAtCursor;
 $("meterAtCursor").addEventListener("change", e => { meterAtCursor = e.target.checked; try { localStorage.setItem("shotLab.meterAtCursor", meterAtCursor ? "1" : "0"); } catch (err) { /* not remembered */ } });
 $("rimOn").addEventListener("change", e => GM.setDefender(G, "rimOn", e.target.checked));
 $("mateOn").addEventListener("change", e => {
-  GM.setMates(G, e.target.checked); $("rimOn").checked = params.rimOn; $("rimOn").disabled = e.target.checked;
+  GM.setMates(G, e.target.checked); $("rimOn").checked = params.rimOn; $("rimOn").disabled = e.target.checked; $("bothEnds").disabled = e.target.checked;
   clearLast(); renderBoard(); settle();
 });
 
@@ -1229,7 +1234,7 @@ function leave(why) {
   // a guest who found the host's game but never got through: the host's link is still good for another try
   if (!wasLive && lobby && lobby.host && lobby.open) { lobby.peer = null; lobby.con = null; return netSay(`${why} Your link still works if they want to try again.`); }
   closeLobby(); netSay(why); setOnlineUi(false);
-  if (wasLive) { G.duo = false; for (const side of [0, 1]) GM.setFrame(G, side, frames[side]); GM.setDefender(G, "rimOn", true); $("rimOn").checked = true; GM.newGame(G); shownLast = G.lastSeq; shownStats = G.statsSeq; clearLast(); renderBoard(); }   // carry on alone against the AI
+  if (wasLive) { G.duo = false; params.bothEnds = $("bothEnds").checked; for (const side of [0, 1]) GM.setFrame(G, side, frames[side]); GM.setDefender(G, "rimOn", true); $("rimOn").checked = true; GM.newGame(G); shownLast = G.lastSeq; shownStats = G.statsSeq; clearLast(); renderBoard(); }   // carry on alone against the AI
 }
 
 // ---------- Invite links ----------

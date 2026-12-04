@@ -842,6 +842,42 @@ Passing and the 2v2 are in the game (`sim/game.js`), the page and online play. `
 
 **First guesses, to revisit:** every speed, wind-up and arc above; the 6 ft magnetism radius; how close a defender has to be to pick a pass and how soon; the AI teammate's spots, when it cuts, and when it shoots (open by 8 ft inside 24 ft, or with under 3 s on the clock).
 
+## The AI with the ball
+
+Alone, you play both ends. Under the rules, possessions alternate as they do online, and when the other side has the ball the AI plays its player and you guard it. Each side keeps its own body all game: yours has the ball on your possessions and guards on theirs, and the opponent's does the opposite. The switch is **You play both ends** (`params.bothEnds`), on in the page and off in a game made without it, where side 0 has the ball every possession as before. It is one against one only for now. Two against two, alone, still keeps you on offense.
+
+**One input, both ways.** The AI plays through the same input a person does: WASD, the cursor as the ball hand, the button, Shift and Space. So everything it does is a move you could make, and everything you can do on defense works on it. Your input is the on-ball defender's (see A player on defense, under Two players online): WASD moves, the cursor is your hand, the button jumps. The rim protector, if it is on, helps whichever side is defending.
+
+**How it plays.** It looks at the floor every 0.22 s and carries on with what it decided in between. That, and its release being a little off (**AI's release**, ±30 ms typically, `params.aiMs`), is all that keeps it from playing perfectly. It reads you as you are, not through a delay.
+
+| Situation | What it does |
+| --- | --- |
+| Triple threat | Looks for 0.35 to 0.6 s. Open and in range: a jumper. Crowded inside 3.6 ft, from 9 ft out or more: sometimes a pump fake, and if you bite, it goes by while you are in the air. Otherwise the ball goes on the floor |
+| Room for a jumper | 3.5 ft inside 12 ft, 5 ft from mid-range, 6.5 ft from three, less 0.45 s of the speed you are closing at, and 1.5 ft less for every foot of reach it has over you (more for every foot less). Range: 22 ft, or a three from up to 26 ft |
+| On the dribble | Picks one: a pull-up if it has room, a post-up if it is the bigger body, a drive at a shoulder (the one away from you, most of the time), or a dribble to another spot to look again. The ball is on the hand away from you |
+| Drive | Goes at your shoulder, then to the rim once past you. Inside 7 ft and still going at the rim: a layup or a dunk, slowing to under the layup speed limit first. You in the way from 8 to 12.5 ft: a floater, or a euro round you. Cut off: crosses over if you have overplayed that side, pulls up if it has room (a step back first if you are on top of it), else backs out to the arc and starts again. A drive gets 2.2 s |
+| Post-up | A bigger body (more reach or weight than you) goes to the block, backs you down with the ball on its far hip, and after 1.6 s or inside 8.5 ft turns: a hook in close, a drop step about a third of the time, a turnaround further out |
+| Dead dribble | Fakes once if you are within 3 ft, then shoots |
+| Rebounds | Goes where a miss will come down, read a reaction time after it comes off the rim like the AI defenders, and up for it as it comes into reach. Caught in close, it goes straight back up; behind the rim, or with you between it and the rim, it dribbles back out in front first |
+| The clock and the lane | Under 2.5 s it shoots what it has. After 1.9 s in the lane, it shoots from inside 10 ft or gets out |
+
+The AI's shooting and turnovers are kept apart from yours (`theirStats`), so the stats on the page are your own.
+
+### Status: built
+
+In `sim/game.js` (The AI with the ball) and the page. `sim/tests-aio.js` covers it, and `tools/aio.js` plays it against scripted defenders standing in for a person: each reads the handler 0.22 s late and puts its hand at them. **Soft** sags 6 ft and never jumps; **solid** plays 3.5 ft off and contests every shot it sees from within 5 ft; **pressure** plays 2.5 ft off, jumps at fakes and reaches every 2.5 s. All of them go for loose balls. 150 possessions each, wing against wing:
+
+| Defender | Points a possession | What it shot |
+| --- | --- | --- |
+| None | 2.23 | Threes (45%), pull-ups (63%), layups (77%) |
+| Soft | 1.38 | Floaters (46%), open threes (42%), layups (74%), jumpers |
+| Solid | 1.41 | Layups (65%), floaters (34%), a few jumpers |
+| Pressure | 1.53 | Layups (76%): it goes by a defender that close |
+
+With different bodies, a big on a guard posts up (about two in five of its shots are hooks, drop steps and turnarounds) and shoots threes over them; a guard on a big drives on every possession. Against every defender, every possession ends in a shot or a turnover inside the clock, with no travelling and no three seconds. The one against one without it, the archetype matrix and every earlier test are unchanged.
+
+**First guesses, to revisit:** all of it. The scripted defenders don't box out, slide late and never take a charge on purpose, so the points above are high; a person is the real test. Things to watch: whether it settles for floaters too often against a sagging big, whether its crossovers are too easy to pick, and whether the post-up is too strong for a big body.
+
 ## The game: possessions and rules
 
 With the rules on, the prototype is a game: two sides take turns with the ball against the same defense, first to 21. With them off it is the shot lab as before, where the ball comes straight back after every shot. The rules live in `sim/game.js` beside everything else and are covered by `sim/tests-rules.js`.
@@ -1192,7 +1228,7 @@ The context cutoffs, drive speeds and RIM\_CONTEST\_SIG now live in `sim/situati
 | PICK\_K / PICK\_T / BLIND\_V | 0.7 / 0.6 / 6 ft/s | A defender catches a pass only this close (share of a teammate's reach) and after this share of a reaction time; running away from the passer this fast, it can't see it |
 | DEFLECT\_K / DEFLECT\_A | 0.45 / 0.9 rad | A deflected pass keeps this share of its speed and goes up to this far off its line |
 
-**Tuning sliders and defaults:** timing assist ±15 ms, perfect release bonus 30%, scatter in the air 2.0 in at 5 ft/s, aim assist 40%, release line shift 1.0×, layup speed limit 11.4 ft/s, on-ball defender and rim protector on, rim protector steps up 50% (when the handler is level with their defender), guarding distance 4.5 ft, the AI's read of you 260 ms, AI top speed 13 ft/s, AI reaches after 1.8 s and again after 3 s, AI sees a shot after 250 ms, defender's contest reach 1.0×, two against two off, pass magnetism 50%. None is a rating: each is the mechanic in its own units, the same for every player.
+**Tuning sliders and defaults:** timing assist ±15 ms, perfect release bonus 30%, scatter in the air 2.0 in at 5 ft/s, aim assist 40%, release line shift 1.0×, layup speed limit 11.4 ft/s, on-ball defender and rim protector on, rim protector steps up 50% (when the handler is level with their defender), guarding distance 4.5 ft, the AI's read of you 260 ms, AI top speed 13 ft/s, AI reaches after 1.8 s and again after 3 s, AI sees a shot after 250 ms, defender's contest reach 1.0×, two against two off, pass magnetism 50%, you play both ends on, the AI's release ±30 ms. None is a rating: each is the mechanic in its own units, the same for every player.
 
 **Display:** the shot meter sits beside the cursor by default ("Shot meter follows the cursor"), or beside the player if the player unticks it. With it at the cursor, one player's in-play timing went from 94 ms typically off, nearly always late, to 37 ms off either way. Beside the cursor, the meter's release line is level with the cursor, so the bar reaches the cursor's height at the moment to let go, and aim and timing can be read in one place. It moves to the cursor's left where there is no room on the right. The choice is the player's own: it is remembered by their browser, is not one of the host's settings online, and applies only to their own shots.
 
@@ -1209,7 +1245,8 @@ Full physics is built, the game runs outside the page, and there is a first set 
 - **Three ways of letting go are still mixed, not one.** Set, quick and finish each have their own touch and arc. Finish is weighted in by distance, continuously. Set or quick is settled at the jump, by whether it started on a drive from floater range, so that part is still a choice the game reads off the player and not something that follows from the release.
 - **A dunk's carry is a straight line at a fixed speed,** not a simulated arm.
 - **Free throws only exist under the game rules.** In the shot lab, fouls and and-ones are still only labeled.
-- **The rules are a first pass:** bare rebounding, no rebound off the last free throw, and one person plays both sides (see The game).
+- **The rules are a first pass:** bare rebounding and no rebound off the last free throw (see The game).
+- **The AI with the ball is a first version,** one against one only (see The AI with the ball). It doesn't pass, so two against two alone still keeps you on offense; it has no hesitation or in-and-out moves, and it reads you as you are, not late.
 - **Dribbling isn't final:** no between the legs or behind the back yet. A spin exists only out of the post stance.
 - **Contact only moves bodies and calls charges and over the back.** Running into a dribbler doesn't threaten the ball, a defender who isn't set isn't called for blocking, and nobody falls.
 - **Passing is a first version.** No pass fakes, no screens, no off-ball three seconds, and the AI teammate never dribbles: with the ball it holds, shoots, or gives it back. Its frame, and the AI defender's, is the anchor, with no picker yet.
@@ -1228,6 +1265,7 @@ Full physics is built, the game runs outside the page, and there is a first set 
 5. **Rebounding:** misses are live balls on real caroms, and jumping, boxing out, the AI boxing the shooter out and reading the ball off the rim, and its reaction time are in. Size and strength wait for frames.
 6. **Post play:** the stance is in (see The post stance): back to the defender, backing down, facing up and spinning. Next are shots and the drop step out of it, then the AI's other ways of guarding it.
 7. **Human defense controls:** a first version is in for the on-ball defender (see Two players online). Two against two, the person on defense also guards off the ball, and their hand deflects passes.
+8. **The AI with the ball:** one against one is in (see The AI with the ball): alone you play both ends and it plays the other side. Next: two against two, where it passes to its teammate and you guard yours or theirs, and a frame picker for both sides' AI teammates.
 
 **Engineering:** the whole game now runs outside the page. Physics, launch, noise, the situation rules and the game itself are modules in `sim/`, tested in Node, and the page only handles input and drawing. The game is deterministic on one JavaScript engine. Across engines that is not guaranteed, because functions like `Math.sin` may differ in their last digits, which matters for how online play keeps two machines in step.
 
