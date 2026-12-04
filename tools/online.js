@@ -90,7 +90,8 @@ async function player(query, address, body) {
   await page.addInitScript(fr => { try { localStorage.setItem('shotLab.frame', JSON.stringify(fr)); } catch (e) { /* none */ } }, PRESETS[body]);
   if (link && !broker) await standIn(page);
   await page.goto(address || pathToFileURL(PROTOTYPE).href + '?' + query);
-  await page.evaluate(() => { document.querySelector('#online').open = true; document.querySelector('#netManual').open = true; });
+  // the first screen: against a friend online, and the codes for connecting without the link
+  await page.evaluate(() => { const o = document.querySelector('input[name="opp"][value="online"]'); o.checked = true; o.dispatchEvent(new Event('change')); document.querySelector('#netManual').open = true; });
   return { browser, page, errors };
 }
 const STRIDE = 0.45;   // ft: more than anyone runs between two frames, so a bigger move is a correction
@@ -103,7 +104,7 @@ const pct = (list, q) => { const s = [...list].sort((a, b) => a - b); return s.l
   const host = await player(query, null, 'big');
   let guest = null;
   try {
-    if (mates) await host.page.check('#mateOn');
+    if (mates) await host.page.click('label:has(input[name="size"][value="2"])');
     if (link) {
       // the host gets a link; the guest does nothing but open it
       await host.page.click('#netHost');

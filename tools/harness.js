@@ -21,7 +21,8 @@ function install(seed) {
   window.__step = n => { for (let i = 0; i < n; i++) { now += 1000/60; const cbs = queue.splice(0); for (const cb of cbs) cb(now); } };
 }
 
-// lab: open the page in free shooting (?lab), with the game rules off. Refs from before the rules ignore it.
+// lab: open the page in practice (?lab): free shooting, with the game rules off. Refs from before the rules ignore it.
+// Without it the page opens on its first screen, where a script picks a game and presses Play.
 async function open({ file = PROTOTYPE, seed = 12345, lab = true } = {}) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1300, height: 2600 } });   // tall enough that the page never scrolls
@@ -43,7 +44,13 @@ async function open({ file = PROTOTYPE, seed = 12345, lab = true } = {}) {
   const shoot = async frames => { await click(frames); await step(1); };
   const key = async (code, frames) => { await page.keyboard.down(code); await step(frames); await page.keyboard.up(code); };
   const text = selector => page.evaluate(s => document.querySelector(s).textContent, selector);
-  return { page, errors, step, at, click, shoot, key, text, close: () => browser.close() };
+  // an option, set as a player would set it: the options live in a dialog that is closed while a script plays
+  const option = (id, value) => page.evaluate(([id, value]) => {
+    const el = document.getElementById(id);
+    if (el.type === 'checkbox') el.checked = !!value; else el.value = String(value);
+    el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+  }, [id, value]);
+  return { page, errors, step, at, click, shoot, key, text, option, close: () => browser.close() };
 }
 
 module.exports = { open, PROTOTYPE };

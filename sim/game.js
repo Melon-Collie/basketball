@@ -2243,7 +2243,8 @@ function newGame() {
 function setRules(on) {
   g.flow.on = !!on;
   if (on) { newGame(); return; }
-  Object.assign(g.flow, { phase: "live", loose: false, why: "" });
+  resetStats();                                                         // the shot lab starts clean: no game's stats, last shot or last move
+  Object.assign(g.flow, { phase: "live", loose: false, why: "", offense: 0, score: [0, 0], winner: null }); fitBodies();
   seat(); place({ x: 25, y: 26 }, { x: 25, y: 20 }, { x: 25, y: 9.5 }); shot.cooldown = 0;
 }
 
