@@ -20,9 +20,10 @@ const SITU = {
   LAYUP_RANGE: 7, STEPS_LAYUP_RANGE: 12, DUNK_RANGE: 9, FLOATER_RANGE: 14,
   DUNK_SPEED: 7,
   STEP_THROUGH_EXT: 1.2, STEP_THROUGH_RANGE: 8,
-  // defenders' hands (reach heights are placeholders until frames)
+  // defenders' hands, for the anchor frame: a body's own frame moves them (its stand, arm and jumpD)
   HAND_RANGE: 7, HAND_R: 0.3, HAND_LOW: 6.2, HAND_JUMP: 2.2, JUMP_T: 0.5,
   ARM: 2.6,                        // shoulder to hand. Standing reach is the arm straight up, so the shoulder is this far below it
+  OVER_FT: 3, OVER_K: [0.5, 1.5],  // a contest gains or loses a third for every 3 ft its hand is above or below the ball, against two anchors, within these
   ARM_FOR: 0.6,                    // s after the release that an arm is in the shot. Past that nobody knows where the defender will be
   // finishing
   FINISH_FLOOR: 1.8 + 15*0.045,    // in: the part of a layup's scatter nothing takes away, as shown in the readout
@@ -69,6 +70,12 @@ function combine(list) {
   for (const x of list) { keep *= 1 - x.c; if (x.c > top.c) top = x; }
   return { ...top, c: 1 - keep };
 }
+// How a defender's hand sits against the ball, against two anchors: their reach and jump, less the shooter's
+// release, each as far from the anchor's as the bodies are. 1 between two of a size.
+function overK(p, def) {
+  const over = (def.reachD || 0) + (def.jumpD || 0)*(def.h || 0) - (p.reachD || 0) - (p.shotJumpD || 0)*(p.h || 0);
+  return clampS(1 + over/SITU.OVER_FT, SITU.OVER_K[0], SITU.OVER_K[1]);
+}
 function jumperContestOne(p, f, def) {
   const tx = def.x - p.x, ty = def.y - p.y, d = Math.hypot(tx, ty) || 0.001;
   const cos = (tx*f.u.x + ty*f.u.y)/d;
@@ -76,7 +83,7 @@ function jumperContestOne(p, f, def) {
   const inline = 0.25 + 0.75*clampS(cos, 0, 1);
   const closing = clampS((def.vx*(-tx) + def.vy*(-ty))/d/12, 0, 1);
   const handF = 0.35 + 0.65*Math.max(def.hand, def.h)*(def.land > 0 ? 0.3 : 1);   // just landed off a jump: can't get a hand up
-  return { c: clampS(prox*inline*handF*(0.85 + 0.35*closing)*def.len, 0, 1), cos, d, speed: Math.hypot(def.vx, def.vy), lat: 0 };
+  return { c: clampS(prox*inline*handF*(0.85 + 0.35*closing)*def.len*overK(p, def), 0, 1), cos, d, speed: Math.hypot(def.vx, def.vy), lat: 0 };
 }
 function jumperContest(p, defs) { const f = frame(p); return combine(defs.map(d => jumperContestOne(p, f, d))); }
 
@@ -86,7 +93,7 @@ function floaterContestOne(p, f, def) {
   const prox = Math.pow(clampS((4 - d)/2.5, 0, 1), 1.5);   // the arc clears anyone more than ~4 ft away
   const inline = 0.25 + 0.75*clampS(cos, 0, 1);
   const handF = 0.35 + 0.65*Math.max(def.hand, def.h)*(def.land > 0 ? 0.3 : 1);   // just landed off a jump: can't get a hand up
-  return { c: clampS(prox*inline*handF*def.len, 0, 1), cos, d, speed: Math.hypot(def.vx, def.vy), lat: 0 };
+  return { c: clampS(prox*inline*handF*def.len*overK(p, def), 0, 1), cos, d, speed: Math.hypot(def.vx, def.vy), lat: 0 };
 }
 function floaterContest(p, defs) { const f = frame(p); return combine(defs.map(d => floaterContestOne(p, f, d))); }
 
@@ -127,28 +134,29 @@ function handSpecs(p, defs, shotT, own = null) {
   for (let i = 0; i < defs.length; i++) {
     const d = defs[i], dist = Math.hypot(d.x - p.x, d.y - p.y);
     if (dist > SITU.HAND_RANGE) continue;
-    let dx = p.x - d.x, dy = p.y - d.y, reach = 0.85 + 0.75*Math.max(d.hand, d.h);
+    let dx = p.x - d.x, dy = p.y - d.y, reach = (0.85 + 0.75*Math.max(d.hand, d.h))*(d.reachK || 1);
     if ((own === true || d === own) && d.hx !== undefined) { dx = d.hx - d.x; dy = d.hy - d.y; reach = Math.hypot(dx, dy); }
     const dl = Math.hypot(dx, dy) || 1;
-    reach = Math.min(reach, SITU.ARM*0.95);
-    const up = Math.max(d.hand, d.jumpT >= 0 ? 1 : 0), shoulder = d.stand - SITU.ARM;
-    const z0 = SITU.HAND_LOW + (shoulder + Math.sqrt(SITU.ARM*SITU.ARM - reach*reach) - SITU.HAND_LOW)*up;
+    const arm = d.arm || SITU.ARM;
+    reach = Math.min(reach, arm*0.95);
+    const up = Math.max(d.hand, d.jumpT >= 0 ? 1 : 0), shoulder = d.stand - arm;
+    const z0 = SITU.HAND_LOW + (d.reachD || 0) + (shoulder + Math.sqrt(arm*arm - reach*reach) - SITU.HAND_LOW - (d.reachD || 0))*up;
     const jumpStart = d.jumpT >= 0 ? -d.jumpT : (d.jumpAt !== null && shotT !== null ? Math.max(0, (d.jumpAt - shotT)/1000) : null);
-    out.push({ r: SITU.HAND_R, hx: d.x + dx/dl*reach, hy: d.y + dy/dl*reach, vx: d.vx, vy: d.vy, z0, jumpStart, sx: d.x, sy: d.y, sz: shoulder, i });   // i: which of defs this is
+    out.push({ r: SITU.HAND_R, hx: d.x + dx/dl*reach, hy: d.y + dy/dl*reach, vx: d.vx, vy: d.vy, z0, jumpStart, sx: d.x, sy: d.y, sz: shoulder, jh: (SITU.HAND_JUMP + (d.jumpD || 0))*(d.effort ?? 1), i });   // i: which of defs this is
   }
   return out;
 }
-function handPath({ r, hx, hy, vx, vy, z0, jumpStart, sx, sy, sz }) {
+function handPath({ r, hx, hy, vx, vy, z0, jumpStart, sx, sy, sz, jh = SITU.HAND_JUMP }) {
   return { r, at: t => {
     if (t > SITU.ARM_FOR) return null;                              // a ball that comes back out later is a loose ball, not a block
     const tt = Math.min(t, 0.35), jt = jumpStart === null ? -1 : t - jumpStart;
-    const up = jt >= 0 && jt < SITU.JUMP_T ? SITU.HAND_JUMP*Math.sin(Math.PI*jt/SITU.JUMP_T) : 0;
+    const up = jt >= 0 && jt < SITU.JUMP_T ? jh*Math.sin(Math.PI*jt/SITU.JUMP_T) : 0;
     return { x: hx + vx*tt, y: hy + vy*tt, z: z0 + up, from: { x: sx + vx*tt, y: sy + vy*tt, z: sz + up } };
   } };
 }
 const handPaths = (p, defs, shotT, own) => handSpecs(p, defs, shotT, own).map(handPath);
 
-const SIT_EXPORTS = { SITU, frame, isThree, shotContext, combine, jumperContestOne, jumperContest, floaterContestOne, floaterContest,
+const SIT_EXPORTS = { SITU, frame, isThree, shotContext, combine, overK, jumperContestOne, jumperContest, floaterContestOne, floaterContest,
                        cleanLook, finishScatter, handSpecs, handPath, handPaths };
 if (typeof module !== "undefined") module.exports = SIT_EXPORTS;
 else window.SituationLib = SIT_EXPORTS;

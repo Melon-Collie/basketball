@@ -116,6 +116,9 @@ dd small{color:var(--muted)}
 .slider .hint{font-size:.78rem;color:var(--muted)}
 .check{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:.92rem}
 .check input{accent-color:var(--accent);width:16px;height:16px}
+.presets{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.presets button{padding:4px 9px;font-size:.85rem;font-weight:500}
+.presets button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);font-weight:700}
 .sub-h{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:600;font-size:1.05rem;margin:16px 0 0;color:var(--muted)}
 </style>
 </head>
@@ -223,6 +226,16 @@ dd small{color:var(--muted)}
       </section>
 
       <section>
+        <h2>Bodies</h2>
+        <p class="caption" style="margin-top:0">No ratings: you pick a body, and everything it does follows from height, wingspan and weight. Taller releases later and higher; longer arms reach further; heavier is harder to move but slower and lower off the floor.</p>
+        <p class="sub-h">You</p>
+        <div id="frame0"></div>
+        <p class="sub-h">On-ball defender</p>
+        <div id="frame1"></div>
+        <p class="caption">The rim protector is always a big. Online, each player brings their own body: it has the ball on offense and guards on defense.</p>
+      </section>
+
+      <section>
         <h2>Display</h2>
         <label class="check" style="margin-top:0"><input id="meterAtCursor" class="own" type="checkbox"> Shot meter follows the cursor</label>
         <p class="caption">Puts the meter beside your cursor, with its release line level with it, so you can time a shot without looking away from your aim. Off, it stays beside your player.</p>
@@ -245,11 +258,9 @@ dd small{color:var(--muted)}
         <div class="slider"><label for="stepUp">Rim protector steps up <output id="o-stepUp"></output></label><input id="stepUp" type="range" min="0" max="100" step="5" value="50"><div class="hint">How readily the big comes out to help, conceding the lane: at 50%, once you are level with your defender. 0% never, 100% always.</div></div>
         <div class="slider"><label for="sag">Guarding distance <output id="o-sag"></output></label><input id="sag" type="range" min="3" max="12" step="0.5" value="4.5"></div>
         <div class="slider"><label for="readMs">AI’s read of you <output id="o-readMs"></output></label><input id="readMs" type="range" min="120" max="400" step="10" value="260"><div class="hint">How old the defender’s picture of you is. The higher, the further a change of direction leaves it behind.</div></div>
-        <div class="slider"><label for="aiSpeed">AI top speed <output id="o-aiSpeed"></output></label><input id="aiSpeed" type="range" min="11" max="15" step="0.25" value="13"><div class="hint">On the ball. A quicker defender also gets going sooner. You dribble at 13.5 ft/s.</div></div>
         <div class="slider"><label for="reachWait">AI reaches after <output id="o-reachWait"></output></label><input id="reachWait" type="range" min="0.4" max="4" step="0.1" value="1.8"><div class="hint">How long the ball has to be left open at the end of the defender’s reach before it goes for it. Right under its nose, a tenth of that.</div></div>
         <div class="slider"><label for="reachEvery">AI reaches again after <output id="o-reachEvery"></output></label><input id="reachEvery" type="range" min="1" max="6" step="0.5" value="3"><div class="hint">The wait between one reach and the next.</div></div>
         <div class="slider"><label for="react">AI sees a shot after <output id="o-react"></output></label><input id="react" type="range" min="100" max="500" step="10" value="250"><div class="hint">Also sets roughly when shot blockers leave their feet on a finish.</div></div>
-        <div class="slider"><label for="length">Defender’s contest reach <output id="o-length"></output></label><input id="length" type="range" min="0.7" max="1.3" step="0.05" value="1"></div>
       </section>
     </aside>
   </div>
@@ -260,6 +271,7 @@ dd small{color:var(--muted)}
 <script src="../sim/noise.js"></script>
 <script src="../sim/calibration.js"></script>
 <script src="../sim/situation.js"></script>
+<script src="../sim/frame.js"></script>
 <script src="../sim/game.js"></script>
 <script src="../sim/rollback.js"></script>
 <script>
@@ -455,7 +467,8 @@ const OUTLINE = "#14202B";
 // one (the ball handler on the dribble, in a pivot, on gather steps); otherwise it is toward what they are watching,
 // turned to smoothly.
 const look = { P: null, D: null, R: null };            // per body: facing (radians), how far it has run (for the feet), last spot
-const SHOULDERS = { P: 1.0, D: 1.0, R: 1.25 };          // ft: half the width of the shoulders; the rim protector is the big
+const SHOULDERS = { P: 1.0, D: 1.0, R: 1.25 };          // ft: half the width of the shoulders, for the anchor; the rim protector is the big
+const widthOf = (name, b) => name === "R" ? SHOULDERS.R : SHOULDERS[name]*(b.r || C.BODY.P)/C.BODY.P;   // a body's own grows with its frame
 function lookOf(name, b, want, exact) {
   const ta = Math.atan2(want.y, want.x);
   let l = look[name];
@@ -471,7 +484,7 @@ function lookOf(name, b, want, exact) {
 // feet (draw a stance), wide (ft each foot sits out from the middle: wider than the shoulders for a low stance), hands: (u, r) => [left, right], each { x, y, lift (px above where the body is drawn), r (ft) } }
 function drawBody(name, b, o) {
   const l = lookOf(name, b, o.face, o.exact), u = { x: Math.cos(l.a), y: Math.sin(l.a) }, r = { x: -u.y, y: u.x };
-  const w = SHOULDERS[name], h = o.h, lift = h*ppf*1.1, sc = 1 + 0.2*h, [cx, cy] = S(b.x, b.y);
+  const w = widthOf(name, b), h = o.h, lift = h*ppf*1.1, sc = 1 + 0.2*h, [cx, cy] = S(b.x, b.y);
   const at = (x, y, up = 0) => { const [sx, sy] = S(x, y); return [sx, sy - lift - up]; };
   if (h > 0.02) {                                       // off the floor: a shadow where they left it
     ctx.globalAlpha = 0.25; ctx.fillStyle = "#000";
@@ -514,9 +527,9 @@ function drawDefender(def, name, color) {
     // only once the hand is well over to the other side, so a hand straight in front stays on one. The other arm hangs
     // relaxed when that hand is in front, spreads out the other way when it is out to the side (both arms wide, taking
     // away a pass), and goes up beside it in a jump.
-    const tx = P.x - def.x, ty = P.y - def.y, tl = Math.hypot(tx, ty) || 1, up = Math.max(def.hand, h), reach = 0.85 + 0.75*up;
+    const tx = P.x - def.x, ty = P.y - def.y, tl = Math.hypot(tx, ty) || 1, up = Math.max(def.hand, h), reach = (0.85 + 0.75*up)*(def.reachK || 1);
     const main = def.hx !== undefined ? { x: def.hx, y: def.hy } : { x: def.x + tx/tl*reach, y: def.y + ty/tl*reach };
-    const rel = { x: main.x - def.x, y: main.y - def.y }, lat = rel.x*r.x + rel.y*r.y, w = SHOULDERS[name], l = look[name];
+    const rel = { x: main.x - def.x, y: main.y - def.y }, lat = rel.x*r.x + rel.y*r.y, w = widthOf(name, def), l = look[name];
     let s = l.arm || (lat >= 0 ? 1 : -1);
     if (lat*s < -0.3) s = -s;
     l.arm = s;
@@ -684,7 +697,7 @@ function draw() {
   if (up || flash) {
     const line = up ? shot.line : flash.line, quick = up ? shot.quick : flash.quick, perf = quick ? C.FL_PERFECT : C.PERFECT_MS;
     const near = up ? (live ? live.near : 0) : flash.near, far = 1 - near;
-    const max = C.LOAD + 2*C.RISE, showT = up ? shot.t : flash.at, mark = near >= 0.5 ? C.IDEAL : line;
+    const top = C.LOAD + P.riseMs, max = C.LOAD + 2*P.riseMs, showT = up ? shot.t : flash.at, mark = near >= 0.5 ? top : line;   // the top is later for a taller body
     place(1 - mark/max);
     const alpha = up ? 1 : Math.min(1, flash.t/0.3);
     const yOf = t => mtop + mh*(1 - clamp(t, 0, max)/max);
@@ -694,11 +707,11 @@ function draw() {
     const dz = params.tAssist + perf;
     ctx.fillStyle = T.make; ctx.globalAlpha = alpha*0.35*far; ctx.fillRect(mx, yOf(line + dz), mw, yOf(line - dz) - yOf(line + dz));
     ctx.globalAlpha = alpha*far; ctx.fillRect(mx, yOf(line + perf), mw, yOf(line - perf) - yOf(line + perf));
-    const white = near >= 0.5 ? Math.min(showT, C.IDEAL) : showT;
+    const white = near >= 0.5 ? Math.min(showT, top) : showT;
     ctx.fillStyle = "#FFFFFF"; ctx.globalAlpha = alpha*0.85;
     ctx.fillRect(mx + mw*0.2, yOf(white), mw*0.6, mtop + mh - yOf(white));
     // at the rim, past the top is a hang: the red part is the control it is costing
-    if (near >= 0.5 && showT > C.IDEAL) { ctx.fillStyle = T.miss; ctx.globalAlpha = alpha; ctx.fillRect(mx + mw*0.2, yOf(showT), mw*0.6, yOf(C.IDEAL) - yOf(showT)); }
+    if (near >= 0.5 && showT > top) { ctx.fillStyle = T.miss; ctx.globalAlpha = alpha; ctx.fillRect(mx + mw*0.2, yOf(showT), mw*0.6, yOf(top) - yOf(showT)); }
     if (!up) {
       ctx.globalAlpha = alpha; ctx.fillStyle = far < 0.5 ? "#FFFFFF" : Math.abs(flash.e) <= dz ? T.make : T.miss;
       ctx.fillRect(mx - ppf*0.25, yOf(showT) - ppf*0.1, mw + ppf*0.5, ppf*0.2);
@@ -807,7 +820,7 @@ function renderLast() {
       const perf = L.quick ? C.FL_PERFECT : C.PERFECT_MS, rel = Math.abs(L.e) <= perf ? "Perfect" : Math.abs(L.e) <= perf + params.tAssist ? "Good" : L.e < 0 ? "Early" : "Late";
       const dep = C.KT*L.eEff*far*(L.dist/24);
       rows.push(["Let go", `${rel}, ${Math.abs(Math.round(L.e))} ms ${L.e < 0 ? "early" : "late"}<br><small>${Math.abs(dep) < 0.05 ? "no depth error" : `about ${side(dep, "long", "short")}`}${L.q > 0 && params.bonus > 0 ? `, own scatter −${Math.round(params.bonus*L.q)}%` : ""}</small>`]);
-    } else rows.push(["Let go", L.hangMs < 10 ? (L.upMs > C.IDEAL - 30 ? "At the top of the jump" : `${Math.round(C.IDEAL - L.upMs)} ms before the top`) : `${Math.round(L.hangMs)} ms past the top<br><small>+${(0.9*L.hangMs/100).toFixed(1)} in scatter</small>`]);
+    } else rows.push(["Let go", L.hangMs < 10 ? (L.upMs > (L.top ?? C.IDEAL) - 30 ? "At the top of the jump" : `${Math.round((L.top ?? C.IDEAL) - L.upMs)} ms before the top`) : `${Math.round(L.hangMs)} ms past the top<br><small>+${(0.9*L.hangMs/100).toFixed(1)} in scatter</small>`]);
     if (far > 0.2) { const deg = L.aim.theta*180/Math.PI; rows.push(["Aim", `${Math.abs(deg).toFixed(1)}° ${deg >= 0 ? "right" : "left"}<br><small>${side(L.aim.lat*L.assistK*far, "right", "left")} after assist</small>`]); }
     if (L.air > 0.5) rows.push(["In the air", `${L.air.toFixed(1)} ft/s, ${L.carried.toFixed(1)} ft from takeoff<br><small>${far > 0.2 ? `${L.quick ? "no scatter for it on a floater" : `+${L.airIn.toFixed(1)} in scatter`}${L.shift ? `, line ${signed(L.shift)}` : ""}` : `${L.speed.toFixed(1)} ft/s at the jump, under control up to ${L.sig.limit.toFixed(1)}`}</small>`]);
     if (far > 0) rows.push(["Contest", `${conWord(L.con.c)} (${pct(L.con.c)})`]);
@@ -879,8 +892,9 @@ const SIDES = ["Home", "Away"];
 let boardShown = "";
 function renderBoard() {
   const fl = G.flow, name = SIDES[fl.offense];
+  const lane = fl.phase === "live" && !fl.loose && fl.lane >= 1 ? Math.floor(fl.lane) : 0;   // three seconds: counted out from the first
   const what = fl.phase === "over" ? `${SIDES[fl.winner]} wins` : fl.phase === "dead" ? fl.why
-             : fl.phase === "ft" ? `${name} at the line, ${fl.ft} to shoot` : fl.loose ? "Loose ball" : `${name} ball`;
+             : fl.phase === "ft" ? `${name} at the line, ${fl.ft} to shoot` : fl.loose ? "Loose ball" : `${name} ball${lane ? `, in the lane ${lane}` : ""}`;
   const clock = fl.phase === "live" ? String(Math.ceil(fl.clock - 1e-9)) : "–";
   const you = net && net.live ? net.me : -1;
   // Play again shows once the game is over: online, once the game both sides agree on is, and it says where the rematch stands
@@ -913,12 +927,60 @@ $("rules").addEventListener("change", e => {
 });
 
 
+// ---------- Bodies ----------
+// Two pickers: your body, and the on-ball defender's. A preset, or height, wingspan and weight on sliders; wingspan
+// and weight are limited by height, so their sliders move with it. Your own is remembered by this browser where it can
+// be. Online your body is sent to the other player, and theirs shows in the defender's picker.
+const FRL = window.FrameLib;
+const FRAME_KEY = "shotLab.frame";
+const frames = [{ ...FRL.PRESETS.wing }, { ...FRL.PRESETS.wing }];
+try { const v = JSON.parse(localStorage.getItem(FRAME_KEY)); if (v && v.h) frames[0] = FRL.clampFrame(v); } catch (e) { /* no storage here: the anchor */ }
+const sameFrame = (a, b) => !!a && !!b && a.h === b.h && a.w === b.w && a.lb === b.lb;
+const FIELDS = [["h", "Height"], ["w", "Wingspan"], ["lb", "Weight"]];
+function framePicker(side) {
+  const root = $("frame" + side);
+  root.innerHTML = `<div class="presets">${Object.entries(FRL.PRESETS).map(([k, p]) => `<button type="button" data-k="${k}">${p.name}</button>`).join("")}</div>`
+    + FIELDS.map(([f, name]) => `<div class="slider"><label for="fr${side}${f}">${name} <output id="o-fr${side}${f}"></output></label><input id="fr${side}${f}" type="range" step="1"${side === 0 ? ' class="own"' : ""}></div>`).join("")
+    + `<p class="caption" id="frWhat${side}"></p>`;
+  root.querySelectorAll("button").forEach(el => el.addEventListener("click", () => setBody(side, { ...FRL.PRESETS[el.dataset.k] })));
+  for (const [f] of FIELDS) $(`fr${side}${f}`).addEventListener("input", e => setBody(side, { ...frames[side], [f]: +e.target.value }));
+}
+// What the page shows for a side: its own body offline; online, side 1's picker shows the other player's.
+const shownFrame = side => net && net.live && side === 1 ? (G.sideFr[1 - net.me] || FRL.FRAME.ANCHOR) : frames[side];
+function renderFrames() {
+  for (const side of [0, 1]) {
+    const f = FRL.clampFrame(shownFrame(side)), lim = FRL.frameLimits(f.h), d = FRL.derive(f);
+    for (const [k] of FIELDS) { const el = $(`fr${side}${k}`); el.min = lim[k][0]; el.max = lim[k][1]; el.value = f[k]; }
+    $(`o-fr${side}h`).textContent = FRL.feetIn(f.h);
+    $(`o-fr${side}w`).textContent = `${FRL.feetIn(f.w)} (${f.w >= f.h ? "+" : "−"}${Math.abs(f.w - f.h)} in)`;
+    $(`o-fr${side}lb`).textContent = `${f.lb} lb`;
+    $("frame" + side).querySelectorAll("button").forEach(el => el.setAttribute("aria-pressed", String(sameFrame(f, FRL.PRESETS[el.dataset.k]))));
+    const speed = (side === 0 ? C.DRIB_SPEED : C.DSPEED)*d.speedK;
+    $("frWhat" + side).textContent = `Reach ${FRL.feetIn(d.reach)}, vertical ${Math.round(d.vertical)} in, ${side === 0 ? "dribbling" : "sliding"} at up to ${speed.toFixed(1)} ft/s. `
+      + `A jumper tops out ${C.LOAD + C.RISE + d.releaseMs} ms after the press.`
+      + (side === 0 && net && net.live ? " Changes count from the next game." : side === 1 && net && net.live ? " This is the other player’s body." : "");
+  }
+}
+function setBody(side, f) {
+  if (net && net.live && side === 1) return;
+  frames[side] = FRL.clampFrame(f);
+  if (side === 0) {
+    try { localStorage.setItem(FRAME_KEY, JSON.stringify(frames[0])); } catch (e) { /* not remembered */ }
+    if (net && net.me === 1 && net.dc) send({ k: "frame", fr: frames[0] });   // the host deals the next game with it
+  }
+  if (!(net && net.live)) GM.setFrame(G, side, frames[side]);           // online a game's bodies are set when it is dealt
+  renderFrames();
+}
+framePicker(0); framePicker(1);
+for (const side of [0, 1]) GM.setFrame(G, side, frames[side]);
+renderFrames();
+
 // ---------- Tuning controls ----------
 const fmt = {
   tAssist: v => `±${v} ms`, bonus: v => `${v}%`, fadeIn: v => `${(+v).toFixed(1)} in`, aAssist: v => `${v}%`, drift: v => `${(+v).toFixed(1)}×`,
   layupSpeed: v => `${(+v).toFixed(1)} ft/s`, stepUp: v => `${v}%`, sag: v => `${(+v).toFixed(1)} ft`,
-  readMs: v => `${v} ms`, aiSpeed: v => `${(+v).toFixed(2)} ft/s`, reachWait: v => `${(+v).toFixed(1)} s`, reachEvery: v => `${(+v).toFixed(1)} s`,
-  react: v => `${v} ms`, length: v => `${(+v).toFixed(2)}×`
+  readMs: v => `${v} ms`, reachWait: v => `${(+v).toFixed(1)} s`, reachEvery: v => `${(+v).toFixed(1)} s`,
+  react: v => `${v} ms`
 };
 for (const k of Object.keys(fmt)) {
   const el = $(k), out = $("o-" + k);
@@ -966,6 +1028,8 @@ const setOnlineUi = on => {
   document.querySelectorAll("aside input:not(.own)").forEach(el => { el.disabled = on; });   // the game's settings are the host's; how it is drawn stays your own
   $("newGame").disabled = on; $("newGame").hidden = on; $("reset").disabled = on;   // online a new game is a rematch, which both players ask for $("netLeave").hidden = !on; $("netSetup").hidden = on; $("netManual").hidden = on;
   $("netStats").hidden = !on;
+  document.querySelectorAll("#frame1 button").forEach(el => { el.disabled = on; });   // online the other body is the other player's
+  renderFrames();
 };
 // wait until the browser has listed the routes the other side could reach us by, or three seconds
 const gathered = pc => new Promise(done => {
@@ -1035,16 +1099,26 @@ function attach(dc) {
   if (main) mine.dc = dc; else mine.fast = dc;
   dc.addEventListener("message", e => { if (net === mine) got(JSON.parse(e.data)); });
   if (!main) return;
+  // The guest tells the host its body; the host deals the game once it knows both, or after a few seconds anyway, so a
+  // guest on another version still hears that it is.
   const opened = () => {
-    if (mine.me !== 0 || mine.started || net !== mine) return;
-    mine.started = true;
-    const delay = QUERY.has("delay") ? clamp(Math.round(queryNum("delay")/1000/GM.TICK), 0, 12) : RB.DELAY;
-    const start = { k: "start", build: BUILD, seed: Math.floor(Math.random()*4294967296), params: { ...params, defOn: true, rimOn: false }, delay };   // one against one: no rim protector
-    send(start); begin(start);
+    if (net !== mine) return;
+    if (mine.me === 1) { send({ k: "frame", fr: frames[0] }); return; }
+    if (mine.started) return;
+    mine.open = true;
+    if (mine.theirFrame !== undefined) hostStart(mine); else mine.waitT = setTimeout(() => hostStart(mine), 3000);
   };
   dc.addEventListener("open", opened);
   if (dc.readyState === "open") opened();                               // a channel the other side made may arrive already open
   dc.addEventListener("close", () => { if (net === mine) leave("The other player left."); });
+}
+function hostStart(mine) {
+  if (mine.started || net !== mine) return;
+  mine.started = true; clearTimeout(mine.waitT);
+  const delay = QUERY.has("delay") ? clamp(Math.round(queryNum("delay")/1000/GM.TICK), 0, 12) : RB.DELAY;
+  const start = { k: "start", build: BUILD, seed: Math.floor(Math.random()*4294967296), params: { ...params, defOn: true, rimOn: false }, delay,   // one against one: no rim protector
+                  frames: [frames[0], mine.theirFrame || null] };
+  send(start); begin(start);
 }
 // Inputs go on the channel that may lose them; everything else on the one that can't. A whole game sent to resync is
 // too big for one message and goes in pieces.
@@ -1065,7 +1139,7 @@ const OTHER_VERSION = "You and the other player have different versions of the g
 function rematch() {
   if (!net || !net.live || net.me !== 0 || !(net.again.mine && net.again.theirs)) return;
   const was = net.peer.sure.flow, first = was.winner === null ? 0 : 1 - was.winner;
-  const start = { k: "start", build: BUILD, seed: Math.floor(Math.random()*4294967296), params: { ...params }, delay: net.peer.delay, n: net.gameNo + 1, first };
+  const start = { k: "start", build: BUILD, seed: Math.floor(Math.random()*4294967296), params: { ...params }, delay: net.peer.delay, n: net.gameNo + 1, first, frames: [frames[0], net.theirFrame || null] };
   send(start); begin(start);
 }
 function got(m) {
@@ -1077,6 +1151,10 @@ function got(m) {
     begin(m);
   }
   else if (m.k === "wrong") netSay(OTHER_VERSION);
+  else if (m.k === "frame") {                                          // the guest's body, for this game if it hasn't started and the next if it has
+    net.theirFrame = m.fr ? FRL.clampFrame(m.fr) : null;
+    if (net.me === 0 && net.open && !net.started) hostStart(net);
+  }
   else if (net.peer) RB.receive(net.peer, m);
 }
 // both sides build the same game from the host's seed and settings
@@ -1084,6 +1162,7 @@ function begin(start) {
   closeLobby();                                                         // introductions are over
   GM.load(G, GM.snapshot(GM.create({ seed: start.seed, rules: true, duo: true })));
   if (start.first) G.flow.offense = start.first;                        // a rematch: the side that lost has the ball first
+  for (const side of [0, 1]) GM.setFrame(G, side, start.frames ? start.frames[side] : null);   // side 0 is the host's body, side 1 the guest's
   net.gameNo = start.n || 0; net.again = { mine: false, theirs: false }; net.waiting = false;       // so the first status, who has the ball, stays up
   Object.assign(params, start.params);
   for (const k of Object.keys(fmt)) { $(k).value = params[k]; $("o-" + k).textContent = fmt[k](String(params[k])); }
@@ -1123,7 +1202,7 @@ function leave(why) {
   // a guest who found the host's game but never got through: the host's link is still good for another try
   if (!wasLive && lobby && lobby.host && lobby.open) { lobby.peer = null; lobby.con = null; return netSay(`${why} Your link still works if they want to try again.`); }
   closeLobby(); netSay(why); setOnlineUi(false);
-  if (wasLive) { G.duo = false; GM.setDefender(G, "rimOn", true); $("rimOn").checked = true; GM.newGame(G); shownLast = G.lastSeq; shownStats = G.statsSeq; clearLast(); renderBoard(); }   // carry on alone against the AI
+  if (wasLive) { G.duo = false; for (const side of [0, 1]) GM.setFrame(G, side, frames[side]); GM.setDefender(G, "rimOn", true); $("rimOn").checked = true; GM.newGame(G); shownLast = G.lastSeq; shownStats = G.statsSeq; clearLast(); renderBoard(); }   // carry on alone against the AI
 }
 
 // ---------- Invite links ----------

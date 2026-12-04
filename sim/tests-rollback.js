@@ -13,8 +13,8 @@ const RIM = GM.HOOP, same = (a, b) => JSON.stringify({ ...a, view: null }) === J
 //   loss          the share of input packets that never arrive. The rest arrive in whatever order their lag gives.
 //   late          side 1 starts this many ticks after side 0, as a guest does who starts when the host's word arrives
 // Fingerprints and whole games take the same lag but always arrive, and in order, as on the page.
-function pair(seed, { lag = 0, jitter = 0, loss = 0, late = 0, delay, watch } = {}) {
-  const games = [0, 1].map(() => GM.create({ seed, rules: true, duo: true })), wire = [], rand = RB_RAND(seed);
+function pair(seed, { lag = 0, jitter = 0, loss = 0, late = 0, delay, watch, frames } = {}) {
+  const games = [0, 1].map(() => GM.create({ seed, rules: true, duo: true, frames })), wire = [], rand = RB_RAND(seed);
   let clock = 0, sent = 0, bytes = 0, lastSure = [0, 0];
   const peers = games.map((g, me) => RB.create(g, me, m => {
     const text = JSON.stringify(m), loose = m.k === "i";
@@ -41,8 +41,8 @@ function pair(seed, { lag = 0, jitter = 0, loss = 0, late = 0, delay, watch } = 
 }
 function RB_RAND(seed) { let s = seed | 0; return () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0)/4294967296; }; }
 // The game these two sides should both have: a fresh one stepped with every input each of them actually gave.
-function truth(p, seed) {
-  const g = GM.create({ seed, rules: true, duo: true }), a = p.peers[0];
+function truth(p, seed, frames) {
+  const g = GM.create({ seed, rules: true, duo: true, frames }), a = p.peers[0];
   for (let t = 0; t < a.sure.tick; t++) GM.step(g, t < a.delay ? [RB.NEUTRAL, RB.NEUTRAL] : [p.given[0].get(t), p.given[1].get(t)]);
   return g;
 }
@@ -223,6 +223,22 @@ ltest("Over 100 ms each way neither side waits, wrong guesses are replayed, and 
   check(same(p.games[0], p.peers[0].sure) && p.peers[0].resyncs === 0 && p.peers[1].resyncs === 0, "no resync should have been needed");
   check(p.games[0].stats.fga >= 1 && p.games[0].D.x !== 25, "the script should have produced a shot and a moving defender");
   return `${p.games[0].tick} ticks, went back ${p.peers[0].rollbacks} and ${p.peers[1].rollbacks} times, at most ${p.stats.deepest} ticks; ${p.games[0].stats.fga} shots, score ${p.games[0].flow.score.join("-")}`;
+});
+
+ltest("Each side brings its own frame: it is the handler with the ball and the on-ball defender without it, and both copies agree", () => {
+  const frames = { P: { h: 72, w: 74, lb: 180 }, D: { h: 84, w: 89, lb: 255 } }, p = pair(3, { lag: 12, frames });
+  let swapped = 0;
+  for (let i = 0; i < 120*14; i++) {
+    p.tick(script);
+    const g = p.games[0], mine = g.flow.offense === 0;
+    if (!mine) swapped++;
+    if (JSON.stringify(g.P.fr) !== JSON.stringify(mine ? frames.P : frames.D) || JSON.stringify(g.D.fr) !== JSON.stringify(mine ? frames.D : frames.P))
+      throw new Error(`tick ${g.tick}: side ${g.flow.offense} has the ball but the handler is ${JSON.stringify(g.P.fr)}`);
+  }
+  p.settle();
+  check(swapped > 0, "the ball should have changed hands");
+  check(same(p.games[0], p.games[1]) && same(p.games[0], truth(p, 3, frames)), "the two copies, and the game actually played, should be one game");
+  return `the ball changed hands, and side 1's big had it for ${(swapped/120).toFixed(1)} s; both copies identical`;
 });
 
 ltest("Lost, late and out-of-order packets cost nothing but deeper replays", () => {

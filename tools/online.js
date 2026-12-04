@@ -9,12 +9,14 @@
 // players do, by an invite link, with the introduction service played by this script (see stand-in, below). With
 // --broker they use a real one at that address: `--broker wss://0.peerjs.com/` is the public one the page uses by
 // default. If HTTPS_PROXY is set, the browsers reach it through that.
+// The host plays a big and the guest a small guard, and both must end up with those bodies on the right sides.
 // Both players move, point and press throughout. At the end it compares the fingerprints the two sides took of the
 // game they have agreed on, and reports how often each went back, how long a frame took, and whether either had to
 // wait or be resynced. Exits 1 if they disagreed, or a page threw an error.
 const { chromium } = require('playwright');
 const { pathToFileURL } = require('url');
 const { PROTOTYPE } = require('./harness.js');
+const { PRESETS } = require('../sim/frame.js');
 
 const arg = (name, def) => { const i = process.argv.indexOf('--' + name); return i < 0 ? def : +process.argv[i + 1]; };
 const opt = { lag: arg('lag', 60), jitter: arg('jitter', 20), loss: arg('loss', 5), seconds: arg('seconds', 20), delay: arg('delay', NaN), smooth: arg('smooth', NaN) };
@@ -72,8 +74,8 @@ function install() {
     t.seen = cur;
   });
 }
-// address: the page to open, or nothing for the prototype with `query` on the end
-async function player(query, address) {
+// address: the page to open, or nothing for the prototype with `query` on the end. body: the preset this player picks
+async function player(query, address, body) {
   // real addresses in the connection codes, not .local names, which nothing here can look up
   const browser = await chromium.launch({ args: ['--disable-features=WebRtcHideLocalIpsWithMdns'],
                                           proxy: broker && process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY } : undefined });
@@ -82,6 +84,8 @@ async function player(query, address) {
   page.on('pageerror', e => errors.push(e.message));
   await page.route('**/*', r => r.request().url().startsWith('file:') ? r.continue() : r.abort());
   await page.addInitScript(install);
+  // the body this player picked before, as the page remembers it: an invite link connects as soon as it opens
+  await page.addInitScript(fr => { try { localStorage.setItem('shotLab.frame', JSON.stringify(fr)); } catch (e) { /* none */ } }, PRESETS[body]);
   if (link && !broker) await standIn(page);
   await page.goto(address || pathToFileURL(PROTOTYPE).href + '?' + query);
   await page.evaluate(() => { document.querySelector('#online').open = true; document.querySelector('#netManual').open = true; });
@@ -94,7 +98,7 @@ const pct = (list, q) => { const s = [...list].sort((a, b) => a - b); return s.l
 (async () => {
   const query = `lag=${opt.lag}&jitter=${opt.jitter}&loss=${opt.loss}` + (Number.isNaN(opt.delay) ? '' : `&delay=${opt.delay}`) + (Number.isNaN(opt.smooth) ? '' : `&smooth=${opt.smooth}`)
               + (broker ? `&broker=${encodeURIComponent(broker)}` : '');
-  const host = await player(query);
+  const host = await player(query, null, 'big');
   let guest = null;
   try {
     if (link) {
@@ -103,9 +107,9 @@ const pct = (list, q) => { const s = [...list].sort((a, b) => a - b); return s.l
       await host.page.waitForFunction(() => document.querySelector('#netLink').value.includes('#join='), null, { timeout: 15000 });
       const invite = await host.page.inputValue('#netLink');
       console.log(`Invite link ends ${invite.slice(invite.indexOf('#'))}`);
-      guest = await player(query, invite);
+      guest = await player(query, invite, 'guard');
     } else {
-      guest = await player(query);
+      guest = await player(query, null, 'guard');
       await host.page.click('#manHost'); await filled(host.page, '#manOut');
       await guest.page.fill('#manIn', await host.page.inputValue('#manOut'));
       await guest.page.click('#manJoin'); await filled(guest.page, '#manOut');
@@ -142,7 +146,7 @@ const pct = (list, q) => { const s = [...list].sort((a, b) => a - b); return s.l
       const n = window.shotLab.net, r = n.peer, g = r.sure;
       return { prints: [...r.prints], rollbacks: r.rollbacks, resyncs: r.resyncs, stood: r.stood, clock: r.clock, tick: g.tick, rtt: Math.round(r.rtt), lead: r.lead,
                score: g.flow.score.join('-'), shots: g.stats.fga, status: document.querySelector('#netStatus').textContent, stats: document.querySelector('#netStats').textContent,
-               frames: window.__frames };
+               frames: window.__frames, bodies: JSON.stringify(g.sideFr), big: JSON.stringify(window.FrameLib.PRESETS.big), guard: JSON.stringify(window.FrameLib.PRESETS.guard) };
     });
     const [a, b] = await Promise.all([read(host), read(guest)]);
     const theirs = new Map(b.prints); let common = 0, differ = 0;
@@ -158,7 +162,10 @@ const pct = (list, q) => { const s = [...list].sort((a, b) => a - b); return s.l
     }
     console.log(`Score ${a.score}, ${a.shots} shots. Fingerprints compared: ${common}, different: ${differ}. Clocks ${a.clock} and ${b.clock}.`);
     const errors = [...host.errors, ...guest.errors];
-    const bad = differ > 0 || common < 5 || errors.length > 0;   // each side keeps its last ten or so fingerprints
+    const strip = f => JSON.stringify(JSON.parse(f).map(x => x && { h: x.h, w: x.w, lb: x.lb })), want = JSON.stringify([JSON.parse(a.big), JSON.parse(a.guard)].map(x => ({ h: x.h, w: x.w, lb: x.lb })));
+    const bodiesOk = strip(a.bodies) === want && strip(b.bodies) === want;
+    console.log(`Bodies: host's side ${bodiesOk ? 'is the big and the guest\'s the guard on both copies' : `wrong: ${a.bodies} / ${b.bodies}`}.`);
+    const bad = differ > 0 || common < 5 || errors.length > 0 || !bodiesOk;   // each side keeps its last ten or so fingerprints
     if (errors.length) console.log('Page errors:\n  ' + errors.join('\n  '));
     console.log(bad ? 'FAILED' : 'The two sides agreed throughout.');
     process.exitCode = bad ? 1 : 0;

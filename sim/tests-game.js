@@ -483,25 +483,28 @@ gtest("Bodies meeting: a runner is stopped at a set body's back and barely moves
   return `set: gave ${set.gave.toFixed(2)} ft, the dribbler stopped; sliding across: knocked back at ${slid.met.back.toFixed(1)} ft/s, the dribbler on at ${slid.met.after.toFixed(1)}`;
 });
 
-gtest("Bodies meeting: two of a size leaning on each other go nowhere, and it takes half again the weight to move someone holding their ground", () => {
+gtest("Bodies meeting: two of a size leaning on each other go nowhere, and it takes about a sixth more weight to move someone holding their ground", () => {
   // the handler leans into a player on defense who stands still, for a second
-  const lean = mD => {
-    const g = GM.create({ seed: 5, duo: true }), away = () => ({ x: g.P.x + 2, y: g.P.y + 1.5 });
-    g.D.m = mD; Object.assign(g.P, { x: 25, y: 26 }); Object.assign(g.D, { x: 25, y: 24.25, vx: 0, vy: 0 });
+  const lean = frames => {
+    const g = GM.create({ seed: 5, duo: true, frames }), away = () => ({ x: g.P.x + 2, y: g.P.y + 1.5 });
+    GM.step(g, [away(), { x: g.D.x, y: g.D.y }]);                     // bodies take their frames' widths
+    Object.assign(g.P, { x: 25, y: 26 }); Object.assign(g.D, { x: 25, y: 26 - g.P.r - g.D.r - 0.05, vx: 0, vy: 0 });
     for (let i = 0; i < 30; i++) GM.step(g, [away(), { x: g.D.x, y: g.D.y }]);
     const d0 = { x: g.D.x, y: g.D.y };
     for (let i = 0; i < 120; i++) GM.step(g, [{ ...away(), u: true }, { x: g.D.x, y: g.D.y }]);
     return Math.hypot(g.D.x - d0.x, g.D.y - d0.y);
   };
-  const same = lean(1), lighter = lean(0.8), half = lean(0.5);
-  check(same < 0.05 && lighter < 0.1, `holding: the same size gave ${same.toFixed(2)} ft, four fifths of it ${lighter.toFixed(2)} ft`);
-  check(half > 1.5, `half the weight should be backed down: ${half.toFixed(2)} ft in a second`);
-  return `in a second of leaning: ${same.toFixed(2)} ft against the same size, ${lighter.toFixed(2)} against four fifths of it, ${half.toFixed(1)} against half`;
+  const same = lean({}), close = lean({ D: NEAR }), lighter = lean({ D: LIGHT }), half = lean({ P: HEAVY, D: LIGHTEST });
+  check(same < 0.05 && close < 0.2, `holding: the same size gave ${same.toFixed(2)} ft, nine tenths of it ${close.toFixed(2)} ft`);
+  check(lighter > 0.5 && half > lighter, `four fifths of the weight should be backed down, and 0.55 of it further: ${lighter.toFixed(2)} and ${half.toFixed(2)} ft in a second`);
+  return `in a second of leaning: ${same.toFixed(2)} ft against the same size, ${close.toFixed(2)} against nine tenths of it (190 lb), ${lighter.toFixed(1)} against four fifths (168 lb), ${half.toFixed(1)} for 290 lb against 160`;
 });
 
+// Frames for leaning on each other: 190 lb is nine tenths of the anchor's 210, 168 four fifths, and 160 against 290 is 0.55.
+const NEAR = { h: 77, w: 80, lb: 190 }, LIGHT = { h: 69, w: 71, lb: 168 }, LIGHTEST = { h: 69, w: 71, lb: 160 }, HEAVY = { h: 84, w: 89, lb: 290 };
 // Driving in from the top with the ball out to one side, to 15 ft, then posted up for a while so the defender is on their back.
-function postedUp(seed, { mD = 1, side = 1, settle = 150, d = 15, defender = true, rim = false } = {}) {
-  const g = fresh(seed); GM.setDefender(g, "rimOn", rim); g.D.m = mD; if (!defender) GM.setDefender(g, "defOn", false);
+function postedUp(seed, { frames = null, side = 1, settle = 150, d = 15, defender = true, rim = false } = {}) {
+  const g = GM.create({ seed, frames }); GM.setDefender(g, "rimOn", rim); if (!defender) GM.setDefender(g, "defOn", false);
   run(g, 0.5);
   until(g, { ...AIM, u: true }, x => distance(x) <= d, 4);
   for (let i = 0; i < 400 && distance(g) > d; i++) GM.step(g, { x: g.P.x + 2.5*side, y: g.P.y, u: true, post: distance(g) < d + 6 });
@@ -525,17 +528,17 @@ gtest("Holding Space on the dribble is the post stance: back to the defender, th
   return `back to them, the ball at most ${toward.toFixed(2)} ft toward them and ${high.toFixed(1)} ft up, ${fastest.toFixed(1)} ft/s sideways`;
 });
 
-gtest("Backing down: against the same size it barely gets anywhere, and half the size is walked back to the rim", () => {
-  const back = mD => {
-    const g = postedUp(7, { mD });
+gtest("Backing down: against the same size it barely gets anywhere, and a defender of about half the weight is walked back to the rim", () => {
+  const back = frames => {
+    const g = postedUp(7, { frames });
     for (let i = 0; i < 120 && Math.hypot(g.D.x - g.P.x, g.D.y - g.P.y) > 1.71; i++) GM.step(g, { ...AIM, post: true, u: true });   // into their chest first
     const d0 = distance(g); run(g, 2, { ...AIM, post: true, u: true });
     return { gained: d0 - distance(g), to: g.stats.to };
   };
-  const same = back(1), half = back(0.5);
+  const same = back(null), half = back({ P: HEAVY, D: LIGHTEST });
   check(same.to === 0 && half.to === 0, "nobody should have lost the ball backing down");
-  check(same.gained < 1.2 && half.gained > 5, `in two seconds: ${same.gained.toFixed(1)} ft against the same size, ${half.gained.toFixed(1)} ft against half of it`);
-  return `in two seconds: ${same.gained.toFixed(1)} ft against the same size (sliding off them), ${half.gained.toFixed(1)} ft against half of it`;
+  check(same.gained < 1.2 && half.gained > 5, `in two seconds: ${same.gained.toFixed(1)} ft against the same size, ${half.gained.toFixed(1)} ft for 290 lb against 160`);
+  return `in two seconds: ${same.gained.toFixed(1)} ft against the same size (sliding off them), ${half.gained.toFixed(1)} ft for 290 lb against 160`;
 });
 
 gtest("Letting go of Space faces up; doing it moving sideways is a spin, and a spin to the open side gets past a defender still leaning on where they were", () => {
