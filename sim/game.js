@@ -86,6 +86,17 @@ const C = {
   EFFORT: 0.7, EFFORT_SD: 0.3, AIM_SD: 0.3,   // a contest: how much of its jump the AI typically gets, give or take this, and how far off the ball's line its hand is, ft
   BITE_FAR: 3.6, JUMP_SD: 60, LATE_JUMP: 60,   // ft: from inside this, seeing a shot, it means to go up once inside BITE_R; ms: how far off its timing is, typically; and past the release it read, it no longer goes up
   SET_V: 0.5, OVER_V: 2,            // rebounding: a player moving this slowly is set; one in the air and coming into them this fast is over their back
+  // Passing (see Passing and teammates). The right button: a tap is a chest pass, a second press within WIND makes it a
+  // bounce pass, and holding past LOB_T a lob, thrown on the let-go. Every pass but one from the air leaves WIND after the press.
+  WIND: 0.2, LOB_T: 0.18, LOB_FULL: 0.7, LOB_LIFT: [3, 10],   // s, s, s; ft over the higher end, at LOB_T and at LOB_FULL
+  CHEST_V: 34, BOUNCE_V: 26, BOUNCE_AT: 2/3, PASS_Z: 4.2, CHEST_Z: 4.0, LOB_Z: 6.0,   // ft/s along the floor; where a bounce pass hits it; ft up
+  E_FLOOR: 0.8, PASS_LOCK: 0.4, CATCH_LOW: 0.5,   // a bounce off the floor keeps this much of its speed up; the passer can't have it back this soon; nothing below this is caught
+  MAGNET_R: 6,                      // ft: a pass aimed within this of where the teammate will be is pulled toward it (params.passAssist)
+  DEFLECT_K: 0.45, DEFLECT_A: 0.9,  // a deflected pass keeps this share of its speed, and goes up to this far (radians) off its line
+  PICK_K: 0.7, PICK_T: 0.6,         // a defender catches a pass only this close, as a share of the reach a teammate catches it from, and only
+                                    // once this share of a reaction time has passed since it was thrown: before that a ball into them is knocked away
+  CALL_T: 1.0,                      // s a call for the ball is heard
+  BLIND_V: 6,                       // ft/s: a defender running this fast away from the passer has its back to the ball
 };
 const HOOP = { x: PHX.PHYS.RIM.x, y: PHX.PHYS.RIM.y };
 // Where a player's center can be: anywhere on the half court, up to their own width from its lines. That includes the
@@ -109,7 +120,10 @@ const RULES = {
 
 // ---------- State ----------
 // fr: the body's frame (see Bodies); len, stand and the rest are worked out from it.
-function makeDef(x, y) { return { x, y, vx: 0, vy: 0, hand: 0, h: 0, jumpT: -1, jumpAt: null, land: 0, len: 1, stand: C.D_STAND, plan: null, effort: 1, aimOff: 0 }; }
+// side, main: whose body it is (see Who is who): side 0 or 1, and the side's own player or its AI teammate.
+function makeDef(x, y, side, main) { return { x, y, vx: 0, vy: 0, hand: 0, h: 0, jumpT: -1, jumpAt: null, land: 0, len: 1, stand: C.D_STAND, plan: null, effort: 1, aimOff: 0,
+                                             shade: 0, threat: 0, mode: null, upX: 25, upY: 13, upDist: 8, side, main }; }
+function makeOff(x, y, side, main) { return { x, y, vx: 0, vy: 0, h: 0, jumpT: -1, land: 0, up: -1, v0x: 0, v0y: 0, lift: 1, side, main }; }
 function create(opts = {}) {
   const game = {
     tick: 0,                                                 // steps taken
@@ -117,10 +131,12 @@ function create(opts = {}) {
     // each side's frame (see Bodies), or null for the anchor. Side 0 is the player; with two, each side's body is the
     // ball handler while it has the ball and the on-ball defender while it doesn't. Alone, side 1 is the defender's
     sideFr: [null, null],
+    mateFr: [null, null],                                    // each side's AI teammate's frame, in the two against two
     defIn: { u: false, d: false, l: false, r: false, x: 25, y: 20 },   // that defender's keys and cursor this tick
     seed: (opts.seed ?? 1) | 0,                              // the game's random stream
     forced: [],                                              // values the next random rolls will take, for tests
-    prev: [{ shot: false, gather: false }, { shot: false, gather: false }],   // each side's buttons as of the last tick, to see presses and releases
+    prev: [{ shot: false, gather: false, pass: false }, { shot: false, gather: false, pass: false }],   // each side's buttons as of the last tick, to see presses and releases
+    aiPrev: { shot: false, gather: false, pass: false },     // the AI teammate's, when it has the ball
     // Settings, the same for every player. None of them is a rating: each is the thing itself, in its own units.
     //   tAssist ms, bonus %, aAssist %, drift x       the shot: free timing error, what a perfect release tightens, aim help, how far momentum moves the release line
     //   fadeIn in                                      scatter that moving at 5 ft/s in the air adds to a jumper (a fadeaway's speed)
@@ -129,12 +145,20 @@ function create(opts = {}) {
     //   reachWait s, reachEvery s                      the AI's reach: how long the ball must have been left open at the end of its reach, and the wait before another
     //   stepUp %, sag ft, react ms                     the AI's help, its cushion, how late it sees a shot
     params: { tAssist: 15, bonus: 30, aAssist: 40, drift: 0, fadeIn: 2, layupSpeed: 11.4, readMs: 260, reachWait: 1.8, reachEvery: 3, stepUp: 50,
-              defOn: true, rimOn: true, sag: 4.5, react: 250 },
+              defOn: true, rimOn: true, sag: 4.5, react: 250,
+              mateOn: !!opts.mates, passAssist: 50 },        // two against two (see Passing and teammates); pass magnetism, %
     // The ball handler. up: s into a jump with the ball, or -1; v0x, v0y: the velocity they arrived with; lift: how
     // much of a full jump this one is. h: how high they are, 0 to 1. jumpT, land: a jump for a loose ball, as for a defender.
-    P: { x: 25, y: 26, vx: 0, vy: 0, h: 0, jumpT: -1, land: 0, up: -1, v0x: 0, v0y: 0, lift: 1 },
-    D: makeDef(25, 20),                                      // on-ball defender
-    R: makeDef(25, 9.5),                                     // rim protector
+    P: makeOff(25, 26, 0, true),
+    T: makeOff(41, 23, 0, false),                            // the ball handler's teammate, in the two against two
+    D: makeDef(25, 20, 1, true),                             // on-ball defender
+    R: makeDef(25, 9.5, 1, false),                           // rim protector; in the two against two, the teammate's defender
+    // Passing. pass: the handler's pass being wound up, or null: { t s since the press, held, taps, lob }. call: s left
+    // that a call for the ball is heard. ai: what the AI teammate is doing with the ball.
+    pass: null, call: 0, ai: { t: 0, act: null, at: 0, err: 0 },
+    mate: { cut: 0, cd: 0, leg: 0, cx: 0, cy: 0, wx: 0, wy: 0 },
+    trailT: [],                                              // where the teammate has been, for the defender guarding them                   // the AI teammate off the ball: a cut under way, and the wait before another
+    offIn: { u: false, d: false, l: false, r: false, x: 25, y: 20 },   // a person's keys and cursor while their teammate has the ball
     mouse: { x: 25, y: 5.25 },                               // the cursor, in court coordinates
     carry: null,                                             // the ball hand on gather steps and in the air: { x, y }, ft from the body's center
     keys: { u: false, d: false, l: false, r: false, post: false },   // movement keys held, and the post stance (Space)
@@ -157,7 +181,7 @@ function create(opts = {}) {
     //   loose     the ball is up for grabs after a miss or a block; lastTouch says which side touched it last
     //   value, fouled   what the shot in the air is worth, and whether the shooter was fouled
     flow: { on: !!opts.rules, phase: "live", t: 0, next: null, why: "", offense: 0, score: [0, 0], clock: RULES.SHOT_CLOCK,
-            loose: false, looseT: 0, lastTouch: "o", value: 2, fouled: false, ft: 0, winner: null, grace: 0, lane: 0 },   // looseT: s the ball has been loose; lane: s the handler has been in the lane
+            loose: false, looseT: 0, looseFrom: null, lastTouch: "o", value: 2, fouled: false, ft: 0, winner: null, grace: 0, lane: 0 },   // looseT: s the ball has been loose; lane: s the handler has been in the lane
     last: null,                                              // how the last shot was resolved
     lastPhys: null,                                          // last simulated shot, for the side-on replay
     lastSeq: 0, statsSeq: 0,                                 // bumped when last or stats change, so the page knows to redraw them
@@ -171,22 +195,41 @@ function create(opts = {}) {
     if (opts.frames.D) game.sideFr[1] = FRX.clampFrame(opts.frames.D);
     if (opts.frames.R) game.R.fr = FRX.clampFrame(opts.frames.R);
   }
-  Object.assign(game.R, { mode: null, upX: 25, upY: 13, upDist: 8 });
-  if (game.duo) game.params.rimOn = false;                   // one against one: nobody waiting at the rim
-  Object.assign(game.D, { shade: 0, threat: 0 });
+  if (opts.mateFrames) game.mateFr = opts.mateFrames.map(f => f ? FRX.clampFrame(f) : null);
+  game.R.rim = !game.params.mateOn;                          // a rim protector, or a man to guard
+  if (game.duo && !game.params.mateOn) game.params.rimOn = false;   // one against one: nobody waiting at the rim
+  if (game.params.mateOn) game.params.rimOn = true;
+  if (game.params.mateOn && !game.flow.on) { use(game); seat(); place({ x: 25, y: 26 }, { x: 25, y: 20 }, { x: 25, y: 9.5 }); }
   if (game.flow.on) { use(game); checkBall(); }
   return game;
 }
-let g, P, D, R, mouse, keys, shot, drib, hold, seen, stats, params;
+let g, P, T, D, R, mouse, keys, shot, drib, hold, seen, stats, params;
 function use(game) {
-  g = game; ({ P, D, R, mouse, keys, shot, drib, hold, seen, stats, params } = game);
+  g = game; ({ P, T, D, R, mouse, keys, shot, drib, hold, seen, stats, params } = game);
   fitBodies();
 }
-// Each side's frame onto the body it plays now, and every body's numbers worked out from its frame.
+// Each side's frame onto the body it plays now, and every body's numbers worked out from its frame. One against one,
+// the side with the ball is the handler. Two against two every body is someone's all game (side, main), so its frame
+// goes with it when the ball does.
 function fitBodies() {
   const sides = g.sideFr || [], off = g.duo ? g.flow.offense : 0;
-  P.fr = sides[off] || null; D.fr = sides[1 - off] || null;
-  fitBody(P); fitBody(D); fitBody(R);
+  if (params.mateOn) for (const b of [P, T, D, R]) b.fr = (b.main ? sides[b.side] : g.mateFr[b.side]) || null;
+  else { P.fr = sides[off] || null; D.fr = sides[1 - off] || null; P.side = off; D.side = 1 - off; }
+  fitBody(P); fitBody(D); fitBody(R); if (params.mateOn) fitBody(T);
+}
+// ---------- Who is who ----------
+// Two against two, the four bodies keep their places in the rules: P has the ball (or last had it), T is P's teammate,
+// D guards P and R guards T. Each body is someone's all game: side 0 or 1, the side's own player (main) or its AI
+// teammate. A person plays their side's main body; alone, that is side 0's, on offense every possession.
+// When the teammate takes the ball, the two offensive bodies trade places, and so do the two defenders: everything
+// about a body goes with it, so each place keeps the same object (the page holds on to them).
+const isHuman = b => !!b.main && (g.duo || b.side === 0) && !b.rim;
+function swapBodies(a, b) {
+  const t = { ...a };
+  for (const k of Object.keys(a)) delete a[k];
+  Object.assign(a, b);
+  for (const k of Object.keys(b)) delete b[k];
+  Object.assign(b, t);
 }
 // A side's frame: side 0 is the player's, side 1 the other's (see sideFr). null is the anchor.
 function setFrame(side, fr) { g.sideFr[side] = fr ? FRX.clampFrame(fr) : null; use(g); }
@@ -207,16 +250,16 @@ function setFrame(side, fr) { g.sideFr[side] = fr ? FRX.clampFrame(fr) : null; u
 //   m, r       mass as a share of the anchor's (contact), and half the body's width, ft, which grows with the root of it
 //   bounceK, rhythmK   the dribble's height and how long a bounce takes, as shares of the anchor's
 const VERT_A = FRX.verticalIn(FRX.FRAME.ANCHOR);
-const frameOf = b => b.fr || (b === R ? FRX.PRESETS.big : FRX.FRAME.ANCHOR);
+const frameOf = b => b.fr || (b.rim ? FRX.PRESETS.big : FRX.FRAME.ANCHOR);
 function fitBody(b) {
   const k = FRX.body(frameOf(b)), dv = (k.vertical - VERT_A)/12;
   b.reachD = k.dReach; b.stand = C.D_STAND + k.dReach;
   b.len = k.armK; b.arm = SIT.SITU.ARM*k.armK;
   b.jumpD = C.HAND_JUMP_K*dv; b.shotJumpD = C.SHOT_JUMP_K*dv; b.leapD = dv;
   b.riseMs = C.RISE + k.releaseMs;
-  const tuned = b === R ? FRX.body(FRX.PRESETS.big) : null;
+  const tuned = b.rim ? FRX.body(FRX.PRESETS.big) : null;
   b.speedK = k.speedK/(tuned ? tuned.speedK : 1); b.accK = k.accK/(tuned ? tuned.accK : 1); b.reachK = k.armK/(tuned ? tuned.armK : 1);
-  b.m = C.MASS*k.massK; b.r = b === R ? C.BODY.R : C.BODY.P*Math.sqrt(k.massK);
+  b.m = C.MASS*k.massK; b.r = b.rim ? C.BODY.R : C.BODY.P*Math.sqrt(k.massK);
   b.bounceK = k.bounceK; b.rhythmK = k.rhythmK;
 }
 // The handler's jump: the top, where a jumper is let go, and when the feet come down, ms after the press.
@@ -861,7 +904,7 @@ function dribbleBallPos() {
 // ---------- Gather: a state change, not a move ----------
 // Shift changes what the ball is: dribbled to held, and, while the dribble has not been used yet, held to dribbled.
 function gather() {
-  if (shot.state === "idle" && ballFree() && hold.state === "pivot" && hold.live) return startDribble();
+  if (shot.state === "idle" && ballFree() && (hold.state === "pivot" || hold.state === "steps") && hold.live) return startDribble();   // a catch on the move, too
   if (shot.state !== "idle" || !ballFree() || hold.state !== "none" || shot.cooldown > 0) return;
   const sp = Math.hypot(P.vx, P.vy);
   if (drib.post) return dropStep();
@@ -924,12 +967,12 @@ function stepMove(dt) {
   }
   hold.landedT += dt;                                                  // planted on the second step: go up now or stop
   P.vx *= Math.exp(-dt/0.08); P.vy *= Math.exp(-dt/0.08);
-  if (hold.landedT > 0.3) { enterPivot(); drib.lastMove = "Stopped on the second step: dead dribble"; }
+  if (hold.landedT > 0.3) { enterPivot(); drib.lastMove = hold.live ? "Stopped on the second step" : "Stopped on the second step: dead dribble"; }
 }
 function plantStep() {
   if (hold.step === 2 && hold.stopping) {
     hold.prints.push(footSpot(hold.to, hold.dir, stepFoot(2)));
-    enterPivot(); drib.lastMove = "Jump stop: dead dribble"; return;
+    enterPivot(); drib.lastMove = hold.live ? "Jump stop" : "Jump stop: dead dribble"; return;
   }
   hold.prints.push(footSpot(hold.to, hold.stepDir, stepFoot(hold.step)));
   if (hold.step === 1) {
@@ -1053,12 +1096,12 @@ function moveDef(def, dt) {
 // restricted area is a charge, and anyone else costs the shot by how hard they were hit; on the glass, coming down
 // on someone's back is over the back.
 const massOf = b => b.m || C.MASS;
-const bodyR = b => b.r || (b === R ? C.BODY.R : C.BODY.P);
+const bodyR = b => b.r || (b.rim ? C.BODY.R : C.BODY.P);
 const airborne = b => b === P ? (P.up >= 0 && P.up*1000 >= C.LOAD) || P.jumpT >= 0 : b.jumpT >= 0;
 const plantedness = (b, v) => airborne(b) ? 0 : clamp(1 - Math.hypot(v.x, v.y)/C.BRACE_V, 0, 1);
 // v0: each body's velocity as the tick began
 function contacts(dt, v0) {
-  const bodies = [P, ...defenders()];
+  const bodies = [P, ...(params.mateOn ? [T] : []), ...defenders()];
   for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) meet(bodies[i], bodies[j], dt, v0);
   for (const b of bodies) { b.x = clamp(b.x, FLOOR.x0, FLOOR.x1); b.y = clamp(b.y, FLOOR.y0, FLOOR.y1); }
   const hx = P.x - HOOP.x, hy = P.y - HOOP.y, hd = Math.hypot(hx, hy);
@@ -1118,10 +1161,12 @@ function update(dt) {
   const offIron = !!(fl.on && b0 && b0.phase === "path" && b0.hitT !== null && b0.t >= b0.hitT + react);
   const sawLoose = offIron || (loose && fl.looseT >= react);
   if (fl.on && (fl.phase === "dead" || fl.phase === "over")) { deadTick(dt); return; }
-  const v0 = new Map([P, D, R].map(b => [b, { x: b.vx, y: b.vy }]));   // for contact: what each body adds this tick
+  const v0 = new Map([P, D, R, T].map(b => [b, { x: b.vx, y: b.vy }]));   // for contact: what each body adds this tick
   const still = fl.on && fl.phase === "ft";                           // free throws: the defenders stand and watch
   g.simT += dt; recordSeen();
   if (hold.fakeT > 0) hold.fakeT -= dt;
+  if (g.call > 0) g.call -= dt;
+  passTick(dt);
   let ax = 0, ay = 0;
   if (keys.u) ay -= 1; if (keys.d) ay += 1; if (keys.l) ax -= 1; if (keys.r) ax += 1;
   const al = Math.hypot(ax, ay); if (al) { ax /= al; ay /= al; }
@@ -1136,7 +1181,8 @@ function update(dt) {
     if (ballFree()) updateDribble(dt);
     if (P.jumpT >= 0) { P.vx *= Math.exp(-dt*3); P.vy *= Math.exp(-dt*3); }   // no steering in the air
     else {
-      const sp0 = Math.hypot(P.vx, P.vy), top = (loose ? C.PSPEED : drib.post ? C.POST_SPEED : C.DRIB_SPEED)*P.speedK;   // faster without the ball, chasing it down; a walk in the post
+      const passing = !!(g.ball && g.ball.phase === "pass");
+      const sp0 = Math.hypot(P.vx, P.vy), top = (loose || passing ? C.PSPEED : drib.post ? C.POST_SPEED : C.DRIB_SPEED)*P.speedK;   // faster without the ball, chasing it down; a walk in the post
       const tx = ax*top, ty = ay*top, dx = tx - P.vx, dy = ty - P.vy, dl = Math.hypot(dx, dy);
       P.wx = tx; P.wy = ty;                                            // where they want to go, for contact
       // explosive from a stop, tapering near top speed; stopping and cutting are sharper than starting
@@ -1156,6 +1202,11 @@ function update(dt) {
   { const hx = P.x - HOOP.x, hy = P.y - HOOP.y, hd = Math.hypot(hx, hy);
     if (hd < C.KEEP_OUT) { P.x = HOOP.x + hx/(hd || 1)*C.KEEP_OUT; P.y = HOOP.y + (hd ? hy/hd : 1)*C.KEEP_OUT; } }
 
+  if (params.mateOn && !still) {                                       // the teammate, off the ball
+    if (isHuman(T)) moveOff(T, g.offIn, dt); else mateAI(dt, sawLoose);
+  }
+  if (T.jumpT >= 0) offJump(T, dt);
+  if (T.land > 0) T.land -= dt;
   // defenders: jumps on finishes
   const shooting = shot.state === "shooting", jumper = shot.kind === "jumper";
   const sawShot = !!(perceived(params.react/1000) || {}).rising;      // they react to the shooting motion they saw
@@ -1168,7 +1219,7 @@ function update(dt) {
   // release coming soon, so it goes up at once.
   const seenNow = perceived(params.react/1000) || {};
   for (const d of defenders()) {
-    const ai = !still && !(g.duo && d === D), free = d.jumpT < 0 && d.land <= 0, dist = Math.hypot(d.x - P.x, d.y - P.y);
+    const ai = !still && !isHuman(d), free = d.jumpT < 0 && d.land <= 0, dist = Math.hypot(d.x - P.x, d.y - P.y);
     if (!sawShot) d.plan = null;
     else if (!d.sawPrev && ai && seenNow.upMs < 0) {                   // a finish: up at once from close in, all out
       d.plan = null; d.effort = 1; d.aimOff = 0;
@@ -1195,7 +1246,7 @@ function update(dt) {
     }
     if (d.land > 0) d.land -= dt;
   }
-  if (params.defOn && !still && g.duo) playerDefender(dt);
+  if (params.defOn && !still && isHuman(D)) playerDefender(D, dt);
   else if (params.defOn && !still) {
     const f = frame(P);
     let tx, ty, maxS, acc;
@@ -1221,13 +1272,16 @@ function update(dt) {
       tx = ex + pf.u.x*cushion + pf.r.x*D.shade; ty = ey + pf.u.y*cushion + pf.r.y*D.shade;
       maxS = C.DSPEED; acc = C.DACC;                                             // the defender's frame scales both (see stepToward)
     }
+    const lane = laneRead(D);
+    if (lane && !sawLoose) { tx = lane.x; ty = lane.y; maxS = C.CLOSE_SPEED; acc = C.CLOSE_ACC; }
     if (D.jumpT < 0) stepToward(D, tx, ty, maxS, acc, dt);
     moveDef(D, dt);
     D.hand = clamp(D.hand + clamp((loose ? 0 : reacted ? 1 : D.threat*0.8) - D.hand, -dt/0.15, dt/0.15), 0, 1);
     aiHand(D, dt, true);
     handOnHandler();
   }
-  if (params.rimOn && !still) {
+  if (params.rimOn && !still && !R.rim) { if (isHuman(R)) playerDefender(R, dt); else manDefense(dt, sawLoose); }
+  else if (params.rimOn && !still) {
     // like the on-ball defender, it goes where it saw the handler a reaction time ago, carried on the way they were
     // going: a change of direction, a euro, is a moment old before it knows
     const lagR = defLag(), sR = perceived(lagR) || P, ex = sR.x + sR.vx*lagR*0.8, ey = sR.y + sR.vy*lagR*0.8;
@@ -1263,8 +1317,9 @@ function update(dt) {
   contacts(dt, v0);
 
   tickBall(dt);
+  if (g.ball && g.ball.phase === "pass" && inPlay()) passFlight();
   if (fl.on && inPlay()) {
-    if (fl.loose) looseTick();
+    if (fl.loose) { if (fl.looseFrom === "pass" && fl.phase === "live") fl.clock -= dt; looseTick(); }
     else if (fl.phase === "live" && shot.state !== "flight") {       // the clock runs until the shot is in the air
       fl.clock -= dt; if (fl.grace > 0) fl.grace -= dt;
       laneTick(dt);
@@ -1392,7 +1447,7 @@ function foulCall(why, next) {
 // WASD moves, the cursor is the hand, the mouse button jumps. Pointing the cursor at the ball handler is a hand up, which is
 // what a contest reads. How far the cursor is from the body is how far the arm reaches: close in it goes nearly
 // straight up, further away it reaches out, and lower. With the cursor on their own body the hand is down.
-function playerDefender(dt) {
+function playerDefender(D, dt) {
   const i = g.defIn;
   if (D.jumpT < 0) {                                                   // no steering in the air
     const ax = (i.r ? 1 : 0) - (i.l ? 1 : 0), ay = (i.d ? 1 : 0) - (i.u ? 1 : 0), al = Math.hypot(ax, ay) || 1;
@@ -1405,10 +1460,304 @@ function playerDefender(dt) {
   const px = P.x - D.x, py = P.y - D.y, pd = Math.hypot(px, py) || 1;
   D.hand = far < 0.5 ? 0 : Math.max(0, (cx*px + cy*py)/(cd*pd));
   setHand(D, D.x + cx/cd*(0.85 + 0.75*out)*D.reachK, D.y + cy/cd*(0.85 + 0.75*out)*D.reachK, dt);
-  handOnHandler();
+  if (D === g.D) handOnHandler();
 }
-function defenderJump() { if (D.jumpT < 0 && D.land <= 0) D.jumpT = 0; }
+function defenderJump(d = D) { if (d.jumpT < 0 && d.land <= 0) d.jumpT = 0; }
 function handlerJump() { if (P.jumpT < 0 && P.up < 0 && P.land <= 0 && shot.state !== "shooting") P.jumpT = 0; }
+
+
+// ---------- Passing ----------
+// The right button, with the ball (see Passing and teammates). The pass goes to the cursor, which is where the ball hand
+// already is: a tap is a chest pass, a second press before it is gone makes it a bounce pass, and a hold is a lob, the
+// higher the longer it is held. In the air it goes at once.
+function canPass() { return params.mateOn && (!g.flow.on || g.flow.phase === "live") && ballFree() && P.jumpT < 0; }
+function passPress() {
+  if (g.pass) { if (!g.pass.held && !g.pass.lob && g.pass.t < C.WIND) g.pass.taps = 2; return; }
+  if (!canPass()) return;
+  if (shot.state === "shooting") { if (P.up*1000 >= C.LOAD) throwPass("chest", 0); return; }   // a jump pass; while the legs load, nothing
+  if (shot.state !== "idle") return;
+  g.pass = { t: 0, held: true, taps: 1, lob: false };
+}
+function passRelease() {
+  if (!g.pass) return;
+  g.pass.held = false;
+  if (g.pass.lob) throwPass("lob", lobLift(g.pass.t));
+}
+const lobLift = t => C.LOB_LIFT[0] + (C.LOB_LIFT[1] - C.LOB_LIFT[0])*clamp((t - C.LOB_T)/(C.LOB_FULL - C.LOB_T), 0, 1);
+// The wind-up: lost if the ball is, called off by going up (a pass fake into a shot).
+function passTick(dt) {
+  const ps = g.pass;
+  if (!ps) return;
+  if (!ballFree() || shot.state !== "idle") { g.pass = null; return; }
+  ps.t += dt;
+  if (ps.held && ps.taps === 1 && ps.t >= C.LOB_T) ps.lob = true;
+  if (ps.lob) { if (ps.held && ps.t > 2) throwPass("lob", lobLift(ps.t)); return; }
+  if (ps.t >= C.WIND) throwPass(ps.taps > 1 ? "bounce" : "chest", 0);
+}
+const PASS_NAME = { chest: "Chest pass", bounce: "Bounce pass", lob: "Lob" };
+const BALL_R = 0.4, GRAV = 32.2;
+// How a pass flies: along the floor at its speed, and up and down as a thrown ball does. kind and lift as for the
+// pass; z0, z1: ft up where it leaves and where it is meant to be caught. Returns the launch velocity and the time to get there.
+function passLaunch(kind, d, z0, z1, lift) {
+  if (kind === "lob") {
+    const zA = Math.max(z0, z1) + lift, vz = Math.sqrt(2*GRAV*(zA - z0)), t = vz/GRAV + Math.sqrt(2*(zA - z1)/GRAV);
+    return { vh: d/t, vz, t };
+  }
+  const vh = kind === "bounce" ? C.BOUNCE_V : C.CHEST_V, t1 = (kind === "bounce" ? d*C.BOUNCE_AT : d)/vh, zEnd = kind === "bounce" ? BALL_R : z1;
+  return { vh, vz: (zEnd - z0 + GRAV*t1*t1/2)/t1, t: d/vh };
+}
+// A ball thrown from pos at vel, flown on: off the floor (a bounce pass's one planned bounce keeps its speed along the
+// floor), then rolling, until it stops or is well out of bounds. landT: when it first hits the floor unplanned.
+function flyBall(pos, vel, planned) {
+  const dt = 1/240, p = { ...pos }, v = { ...vel }, pts = [{ t: 0, x: p.x, y: p.y, z: p.z }];
+  let t = 0, landT = null, rolling = false, bounces = 0;
+  while (t < 5) {
+    t += dt;
+    if (rolling) {
+      const sp = Math.hypot(v.x, v.y), k = sp > 0 ? Math.max(0, 1 - 8*dt/sp) : 0; v.x *= k; v.y *= k;
+    } else v.z -= GRAV*dt;
+    p.x += v.x*dt; p.y += v.y*dt; p.z += v.z*dt;
+    if (!rolling && p.z <= BALL_R && v.z < 0) {
+      p.z = BALL_R;
+      if (planned && bounces === 0) v.z = -v.z*C.E_FLOOR;
+      else { if (landT === null) landT = t; v.z = -v.z*0.55; v.x *= 0.8; v.y *= 0.8; if (v.z < 2) { v.z = 0; rolling = true; } }
+      bounces++;
+    }
+    pts.push({ t, x: p.x, y: p.y, z: p.z });
+    if (rolling && Math.hypot(v.x, v.y) < 0.3) break;
+    if (p.x < -4 || p.x > 54 || p.y < -4 || p.y > 51) break;
+  }
+  return { pts, landT: landT === null ? t : landT, endT: t };
+}
+// Where the pass goes: the cursor, pulled toward where the teammate will be when it gets there if it is aimed near it.
+function passTarget(kind, lift, from, z0) {
+  const z1 = kind === "lob" ? C.LOB_Z : C.CHEST_Z;
+  let tx = mouse.x, ty = mouse.y;
+  const est = passLaunch(kind, Math.max(2, Math.hypot(tx - from.x, ty - from.y)), z0, z1, lift).t;
+  const lead = { x: clamp(T.x + T.vx*est, FLOOR.x0, FLOOR.x1), y: clamp(T.y + T.vy*est, FLOOR.y0, FLOOR.y1) };
+  if (Math.hypot(lead.x - tx, lead.y - ty) < C.MAGNET_R) { const k = params.passAssist/100; tx += (lead.x - tx)*k; ty += (lead.y - ty)*k; }
+  const dx = tx - from.x, dy = ty - from.y, d = Math.hypot(dx, dy);
+  if (d < 2) { const f = frame(P), ux = d > 0.01 ? dx/d : f.u.x, uy = d > 0.01 ? dy/d : f.u.y; tx = from.x + ux*2; ty = from.y + uy*2; }
+  return { x: tx, y: ty, z: z1 };
+}
+function throwPass(kind, lift) {
+  const air = shot.state === "shooting";
+  const b = air ? airBall() : hold.state === "none" ? dribbleBallPos() : heldBallPos();
+  const from = { x: b.x, y: b.y, z: air ? b.z : kind === "lob" ? 5.5 : C.PASS_Z };
+  const to = passTarget(kind, lift, from, from.z), d = Math.hypot(to.x - from.x, to.y - from.y);
+  const L = passLaunch(kind, d, from.z, to.z, lift), ux = (to.x - from.x)/d, uy = (to.y - from.y)/d;
+  const fl = flyBall(from, { x: ux*L.vh, y: uy*L.vh, z: L.vz }, kind === "bounce");
+  g.ball = { phase: "pass", kind, t: 0, path: fl.pts, endT: fl.endT, landT: fl.landT, arriveT: L.t, to: { x: to.x, y: to.y }, from: { x: from.x, y: from.y }, toucher: null, touchT: 0 };
+  fixed.add(fl.pts);
+  if (air) { shot.state = "idle"; g.meterFlash = null; }
+  shot.cooldown = 0.3;
+  Object.assign(hold, { state: "none", live: false, pivot: null, free: null, prints: [], fakeT: 0 });
+  Object.assign(drib, { post: false, faceA: null, spin: 0 });
+  g.carry = null; g.pass = null; g.flow.lane = 0;
+  drib.lastMove = air ? "Jump pass" : PASS_NAME[kind];
+  g.fx.push({ kind: "text", text: drib.lastMove, t: 0, x: P.x, y: P.y });
+}
+// How high a body's hands are now: standing reach, raised by a jump.
+const handsAt = b => RULES.CATCH_Z + (b.reachD || 0) + (SIT.SITU.HAND_JUMP + (b.jumpD || 0))*(b.h || 0);
+// The ball in the air: it goes to whoever's reach it comes into first, as a loose ball does. A defender's hand on it
+// without the body there knocks it loose. A pass that hits the floor untouched is a loose ball.
+function passFlight() {
+  const b = g.ball, bp = pathPoint(b);
+  let best = null;
+  for (const body of [T, P, ...defenders()]) {
+    if (body === P && (b.t < C.PASS_LOCK || P.up >= 0)) continue;
+    if (b.toucher && body === g[b.toucher] && b.t < b.touchT + RULES.TOUCH_LOCK) continue;
+    const d = Math.hypot(body.x - bp.x, body.y - bp.y), mate = body === T || body === P;
+    if (bp.z <= handsAt(body) && bp.z >= C.CATCH_LOW && d <= RULES.CATCH_R*body.len*(mate ? 1 : C.PICK_K) && (!best || d < best.d)) best = { body, d };
+  }
+  if (best) {
+    if (best.body === T || best.body === P) receive(best.body);
+    else if ((b.t < params.react/1000*C.PICK_T || !seesPass(best.body)) && !b.toucher) deflect(best.body, bp, true);   // too quick to catch, or never saw it: off the body or the hands
+    else intercept(best.body);
+    return;
+  }
+  if (!b.toucher) for (const d of defenders()) {
+    if (d.hx === undefined) continue;
+    if (Math.hypot(d.hx - bp.x, d.hy - bp.y) < C.STEAL_R && bp.z >= 1 && bp.z <= handsAt(d)) { deflect(d, bp); return; }
+  }
+  if (b.t >= b.landT) passLoose(b.toucher ? "d" : "o");
+}
+// Caught. By the teammate: they have the ball now, so they and the passer trade places, and so do their defenders
+// (see Who is who). Standing, a triple threat; on the move, gather steps with the dribble still there.
+function receive(body) {
+  const bp = pathPoint(g.ball);
+  if (body === T) { swapBodies(P, T); swapBodies(D, R); seen.length = 0; g.trailT.length = 0; }
+  g.ball = null; g.pass = null; R.mode = null; D.mode = null;
+  Object.assign(shot, { state: "idle", cooldown: 0.1 });
+  Object.assign(drib, { phase: 0, crossing: false, post: false, faceA: null, spin: 0, hold: 0 });
+  Object.assign(g.ai, { t: 0, act: null, at: 0, err: 0 }); g.aiPrev = { shot: false, gather: false, pass: false };
+  const sp = Math.hypot(P.vx, P.vy);
+  if (sp < C.GATHER_SPEED || P.jumpT >= 0) { tripleThreat(); drib.lastMove = "Caught"; }
+  else {
+    Object.assign(hold, { state: "steps", step: 0, t: 0, speed: sp, dir: { x: P.vx/sp, y: P.vy/sp }, euro: 0, jumpStop: false,
+                          landedT: 0, firstFoot: 1, prints: [], drop: false, live: true, fakeT: 0 });
+    startCarry(bp.x, bp.y); beginStep();
+    drib.lastMove = "Caught on the move";
+  }
+  g.fx.push({ kind: "text", text: drib.lastMove, t: 0, x: P.x, y: P.y });
+}
+function intercept(def) {
+  g.fx.push({ kind: "text", text: "Intercepted", t: 0, x: def.x, y: def.y });
+  drib.lastMove = "Intercepted"; stats.to++; g.statsSeq++;
+  g.ball = null; shot.cooldown = 0.5;
+  if (g.flow.on) whistle("Intercepted", "change");                   // in the shot lab the ball comes back to the passer
+}
+// A hand on it: it goes on, slower and off its line, and anyone can have it. Nothing is rolled: it goes off away
+// from the side the hand met it on, the further the nearer that is to the ball's edge, and up off the fingers.
+function deflect(def, bp, body = false) {
+  const b = g.ball, p0 = pathAt(g.ball, Math.max(0, b.t - 0.02)), dt = bp.t - p0.t || 0.01;
+  const vx = (bp.x - p0.x)/dt, vy = (bp.y - p0.y)/dt, vl = Math.hypot(vx, vy) || 1, k = C.DEFLECT_K;
+  const hx = body ? def.x : def.hx, hy = body ? def.y : def.hy, lat = ((hx - bp.x)*-vy + (hy - bp.y)*vx)/vl, a = -C.DEFLECT_A*clamp(lat/C.STEAL_R, -1, 1) || 0.3;
+  const vel = { x: (vx*Math.cos(a) - vy*Math.sin(a))*k, y: (vx*Math.sin(a) + vy*Math.cos(a))*k, z: 4 };
+  const fl = flyBall({ x: bp.x, y: bp.y, z: Math.max(bp.z, BALL_R) }, vel, false);
+  fixed.add(fl.pts);
+  g.ball = { phase: "pass", kind: "tipped", t: 0, path: fl.pts, endT: fl.endT, landT: fl.landT, arriveT: 0, to: null, from: { x: bp.x, y: bp.y }, toucher: def === D ? "D" : "R", touchT: 0 };
+  g.fx.push({ kind: "text", text: "Deflected", t: 0, x: def.x, y: def.y });
+  drib.lastMove = "Deflected";
+}
+// Nobody caught it: a loose ball, which the rules already know (see looseTick). In the shot lab it comes back.
+function passLoose(touch) {
+  const b = g.ball;
+  if (!g.flow.on) { g.ball = null; drib.lastMove = touch === "d" ? "Deflected" : "Nobody there"; g.fx.push({ kind: "text", text: drib.lastMove, t: 0 }); return; }
+  Object.assign(b, { phase: "path", announced: true, made: false, hitT: b.t, decideT: b.t });
+  Object.assign(g.flow, { loose: true, looseT: 0, lastTouch: touch, looseFrom: "pass" });
+}
+// Can a defender see a pass? Not while running away from where it was thrown: their back is to it.
+function seesPass(d) {
+  const b = g.ball, sp = Math.hypot(d.vx, d.vy);
+  return !(b && b.from && sp > C.BLIND_V && (d.vx*(b.from.x - d.x) + d.vy*(b.from.y - d.y)) < 0);
+}
+// Where an AI defender can get to a pass in the air before it gets there: the first point on its way that the
+// defender reaches in time, below their hands. It sees the pass a reaction time after it is thrown.
+function laneRead(d) {
+  const b = g.ball;
+  if (!b || b.phase !== "pass" || b.t < params.react/1000 || !seesPass(d)) return null;
+  const sp = C.CLOSE_SPEED*d.speedK*0.8, reach = RULES.CATCH_Z + d.reachD, end = (b.arriveT || 0) + 0.3;
+  for (const p of b.path) {
+    if (p.t < b.t + 0.05) continue;
+    if (p.t > end) break;
+    if (p.z > reach || p.z < C.CATCH_LOW) continue;
+    if (Math.hypot(p.x - d.x, p.y - d.y) - RULES.CATCH_R*d.len*0.8 <= sp*(p.t - b.t)) return p;
+  }
+  return null;
+}
+
+// ---------- Off the ball ----------
+// A jump without the ball: half a second up and down, then a moment to recover.
+function offJump(b, dt) {
+  b.jumpT += dt;
+  if (b.jumpT >= 0.5) { b.jumpT = -1; b.h = 0; b.land = 0.45; } else b.h = Math.sin(Math.PI*b.jumpT/0.5);
+}
+const keepOffRim = b => { const hx = b.x - HOOP.x, hy = b.y - HOOP.y, hd = Math.hypot(hx, hy); if (hd < C.KEEP_OUT) { b.x = HOOP.x + hx/(hd || 1)*C.KEEP_OUT; b.y = HOOP.y + (hd ? hy/hd : 1)*C.KEEP_OUT; } };
+// A person off the ball: WASD moves them at the speed without the ball, as the handler moves.
+function moveOff(b, i, dt) {
+  if (b.jumpT >= 0) { b.vx *= Math.exp(-dt*3); b.vy *= Math.exp(-dt*3); b.wx = undefined; b.wy = undefined; }
+  else {
+    let ax = (i.r ? 1 : 0) - (i.l ? 1 : 0), ay = (i.d ? 1 : 0) - (i.u ? 1 : 0); const al = Math.hypot(ax, ay); if (al) { ax /= al; ay /= al; }
+    const top = C.PSPEED*b.speedK, sp0 = Math.hypot(b.vx, b.vy), tx = ax*top, ty = ay*top, dx = tx - b.vx, dy = ty - b.vy, dl = Math.hypot(dx, dy);
+    b.wx = tx; b.wy = ty;
+    const step = ((ax || ay) && top > sp0 + 0.01 ? C.ACC0*(1 - 0.6*clamp(sp0/top, 0, 1)) : C.DECEL)*b.accK*dt;
+    if (dl <= step || dl < 1e-9) { b.vx = tx; b.vy = ty; } else { b.vx += dx/dl*step; b.vy += dy/dl*step; }
+  }
+  b.x = clamp(b.x + b.vx*dt, FLOOR.x0, FLOOR.x1); b.y = clamp(b.y + b.vy*dt, FLOOR.y0, FLOOR.y1); keepOffRim(b);
+}
+// The AI teammate without the ball. It spaces to the other side of the floor from the ball, drifts to the corner on a
+// drive, and cuts to the rim when its defender has sagged off to watch the ball. A pass coming its way, it goes to meet.
+function mateSpot() {
+  const side = Math.abs(P.x - 25) < 4 ? (T.x < 25 ? -1 : 1) : (P.x < 25 ? 1 : -1);
+  const fP = frame(P), driving = fP.dist < 16 && -(P.vx*fP.u.x + P.vy*fP.u.y) > 6 && shot.state === "idle";
+  if (driving) return { x: 25 + side*22.5, y: 5.5 };                                      // the corner
+  return { x: 25 + side*17, y: HOOP.y + 17.75 };                                           // the wing, behind the arc
+}
+function mateAI(dt, sawLoose) {
+  const m = g.mate, b = g.ball;
+  let tgt;
+  // a pass coming: go to meet it, unless it leads them where they are cutting to
+  if (b && b.phase === "pass" && b.to && m.cut) {
+    const tc = { x: m.leg === 1 ? m.wx : m.cx, y: m.leg === 1 ? m.wy : m.cy };
+    if (Math.hypot(b.to.x - tc.x, b.to.y - tc.y) > Math.hypot(T.x - tc.x, T.y - tc.y) + 1) m.cut = 0;
+  }
+  if (b && b.phase === "pass" && b.to && !m.cut) tgt = b.to;
+  else if (sawLoose) tgt = readLanding();
+  else if (g.flow.loose) tgt = { x: T.x, y: T.y };
+  else {
+    if (m.cd > 0) m.cd -= dt;
+    // sagged: off them and over toward the ball, looking at it
+    const fT = frame(T), sagged = Math.hypot(R.x - T.x, R.y - T.y) > 5 && Math.hypot(R.x - P.x, R.y - P.y) < Math.hypot(T.x - P.x, T.y - P.y) - 2;
+    if (!m.cut && !(m.cd > 0) && sagged && fT.dist > 14 && ballFree() && shot.state === "idle") {
+      // behind them: down toward the baseline first, then in to the rim
+      m.cut = 2.2; m.leg = 1; const k = T.x < 25 ? -1 : 1; m.cx = HOOP.x + k*2.5; m.cy = HOOP.y + 2.5; m.wx = HOOP.x + k*clamp(Math.abs(T.x - 25) - 3, 8, 14); m.wy = HOOP.y + 6;
+    }
+    if (m.cut) {
+      m.cut = Math.max(0, m.cut - dt);
+      if (m.leg === 1 && Math.hypot(T.x - m.wx, T.y - m.wy) < 2.5) m.leg = 2;
+      tgt = m.leg === 1 ? { x: m.wx, y: m.wy } : { x: m.cx, y: m.cy };
+      if (!m.cut || (m.leg === 2 && Math.hypot(T.x - m.cx, T.y - m.cy) < 1)) { m.cut = 0; m.cd = 3.5; }
+    }
+    else tgt = mateSpot();
+  }
+  if (T.jumpT < 0) stepToward(T, tgt.x, tgt.y, C.PSPEED, C.PACC, dt);
+  moveDef(T, dt); keepOffRim(T);
+}
+// The AI guarding the teammate: between its man and the rim, sagging toward the ball the further away it is. On a
+// drive that has beaten the on-ball defender it steps up to help, as the rim protector does, and it goes for any pass
+// it can get to first.
+function manDefense(dt, sawLoose) {
+  // it watches its man as the on-ball defender watches the ball: where they were a reaction time ago, carried on
+  const tr = g.trailT; tr.push({ t: g.simT, x: T.x, y: T.y, vx: T.vx, vy: T.vy });
+  while (tr.length > 2 && tr[1].t < g.simT - 0.7) tr.shift();
+  const lag = defLag(); let s0 = tr[0]; for (let i = tr.length - 1; i >= 0; i--) if (tr[i].t <= g.simT - lag) { s0 = tr[i]; break; }
+  const m = { x: s0.x + s0.vx*lag*0.8, y: s0.y + s0.vy*lag*0.8 };
+  const toBall = Math.hypot(P.x - m.x, P.y - m.y), help = clamp((toBall - 12)/30, 0, 0.35), base = between(m, 3);
+  let tx = base.x + (P.x - m.x)*help, ty = base.y + (P.y - m.y)*help, maxS = C.DSPEED, acc = C.DACC;
+  const fP = frame(P), dP = fP.dist, drivingIn = -(P.vx*fP.u.x + P.vy*fP.u.y) >= SIT.SITU.DRIVE_SPEED;
+  if (!R.mode && dP < 15 && drivingIn && ballFree()) {
+    const beaten = params.defOn ? Math.hypot(D.x - HOOP.x, D.y - HOOP.y) - dP : 99;
+    if (params.stepUp >= 100 || (params.stepUp > 0 && beaten > (50 - params.stepUp)/12.5)) R.mode = "up";
+  }
+  if (R.mode && (dP > 19 || !ballFree()) && shot.state === "idle") R.mode = null;
+  if (R.mode === "up") { const k = clamp(dP - 4.5, 4, 10); tx = HOOP.x - fP.u.x*k; ty = HOOP.y - fP.u.y*k; maxS = C.CLOSE_SPEED; acc = C.CLOSE_ACC; }
+  const lane = laneRead(R);
+  if (lane) { tx = lane.x; ty = lane.y; maxS = C.CLOSE_SPEED; acc = C.CLOSE_ACC; }
+  if (sawLoose) { const c = readLanding(); tx = c.x; ty = c.y; maxS = C.CLOSE_SPEED; acc = C.CLOSE_ACC; }
+  else if (g.flow.loose) { tx = R.x; ty = R.y; }
+  if (R.jumpT < 0) stepToward(R, tx, ty, maxS, acc, dt);
+  moveDef(R, dt);
+  const handUp = shot.state === "shooting" && Math.hypot(R.x - P.x, R.y - P.y) < 8 && shot.t >= params.react;
+  R.hand = clamp(R.hand + clamp((handUp ? 1 : 0) - R.hand, -dt/0.15, dt/0.15), 0, 1);
+  aiHand(R, dt, false);
+}
+// The AI teammate with the ball: it holds a triple threat. It gives it to you when you call for it with a lane open, or
+// after a moment anyway; it shoots when it is open in range or the clock is nearly out, and finishes a catch on a cut.
+// It plays through the same input a person does: this is that input, for this tick.
+function laneOpen(to) {
+  const ax = to.x - P.x, ay = to.y - P.y, al = ax*ax + ay*ay || 1;
+  return defenders().every(d => { const t = clamp(((d.x - P.x)*ax + (d.y - P.y)*ay)/al, 0, 1); return Math.hypot(P.x + ax*t - d.x, P.y + ay*t - d.y) > 2.5 || t < 0.08; });
+}
+function aiHandlerInput() {
+  const ai = g.ai, i = { u: false, d: false, l: false, r: false, x: HOOP.x, y: HOOP.y, shot: false, gather: false, post: false, pass: false };
+  if (ai.act === "shoot") {
+    if (shot.state === "shooting") { i.shot = shot.t + TICK*1000 < (shot.finish ? idealMs() - 40 : shot.line) + ai.err; return i; }
+    if (shot.state === "flight" || !ballFree()) { ai.act = null; return i; }
+    i.shot = true; return i;
+  }
+  if (!ballFree() || shot.state !== "idle") { ai.act = null; return i; }
+  ai.t += TICK;
+  if (ai.act === "pass") { i.x = T.x + T.vx*0.4; i.y = T.y + T.vy*0.4; i.pass = ai.at++ === 0; return i; }
+  const f = frame(P), dd = params.defOn ? Math.hypot(D.x - P.x, D.y - P.y) : 99, clock = g.flow.on ? g.flow.clock : 99;
+  const to = { x: T.x + T.vx*0.4, y: T.y + T.vy*0.4 };
+  if (hold.state === "steps") { if (f.dist < 9) { ai.act = "shoot"; ai.err = 0; i.shot = true; } return i; }
+  if (f.dist < 10 && dd > 3.5 && ai.t > 0.15) { ai.act = "shoot"; ai.err = Math.round(gauss()*25); i.shot = true; return i; }
+  if (ai.t < 0.3) return i;
+  if ((g.call > 0 && laneOpen(to)) || (ai.t > 1.4 && laneOpen(to) && clock > 3)) { ai.act = "pass"; ai.at = 1; i.x = to.x; i.y = to.y; i.pass = true; return i; }
+  if ((dd > 8 && f.dist < 24) || clock < 3) { ai.act = "shoot"; ai.err = Math.round(gauss()*25); i.shot = true; }
+  return i;
+}
 
 // ---------- Rules: score, shot clock, possessions ----------
 // Blow the whistle: play stops for a moment, then `next` happens: "change" (the other side's ball), "keep" (same
@@ -1458,7 +1807,7 @@ function shotDecided(made, blocked) {
     else if (fl.fouled) { fl.ft = 1; whistle("And one", "ft"); }
     else whistle("Score", "change");
   } else if (fl.fouled) { fl.ft = fl.value; whistle("Foul", "ft"); }
-  else { fl.loose = true; fl.looseT = 0; fl.lastTouch = blocked ? "d" : "o"; }
+  else { fl.loose = true; fl.looseT = 0; fl.lastTouch = blocked ? "d" : "o"; fl.looseFrom = "shot"; }
 }
 // Boxing out the shooter once the ball is gone: on the line from the rim to them, close enough to be in contact, and
 // never giving ground toward the rim to do it. Holding the spot is what keeps them off it (see moveDef).
@@ -1503,7 +1852,7 @@ function looseTick() {
   // Whoever's reach it comes into first has it: within arm's length of the body, and no higher than their hands,
   // which a jump raises. So of two players under the ball, the one in the air at the right moment takes it first.
   let best = null;
-  for (const body of [P, ...defenders()]) {
+  for (const body of [P, ...(params.mateOn ? [T] : []), ...defenders()]) {
     if (b.toucher && body === g[b.toucher] && b.t < b.touchT + RULES.TOUCH_LOCK) continue;   // they batted it; they haven't got hold of it
     if (body === P && P.up >= 0) continue;                             // still coming down from their own shot
     const reach = RULES.CATCH_Z + body.reachD + (SIT.SITU.HAND_JUMP + body.jumpD)*body.h, d = Math.hypot(body.x - bp.x, body.y - bp.y);
@@ -1511,25 +1860,43 @@ function looseTick() {
   }
   // the AI's defenders go up for it when it is about to come within a jump's reach
   for (const body of defenders()) {
-    if ((g.duo && body === D) || body.jumpT >= 0 || body.land > 0 || fl.looseT < params.react/1000) continue;
+    if (isHuman(body) || body.jumpT >= 0 || body.land > 0 || fl.looseT < params.react/1000) continue;
     const soon = pathAt(b, b.t + 0.2);
     const top = RULES.CATCH_Z + body.reachD;
     if (Math.hypot(body.x - soon.x, body.y - soon.y) <= RULES.CATCH_R*body.len && soon.z > top && soon.z <= top + (SIT.SITU.HAND_JUMP + body.jumpD)*0.9) body.jumpT = 0;
   }
   if (!best) return;
-  if (best.body === P) {                                               // the offense has it back: play on with a fresh clock
-    fl.loose = false; fl.clock = RULES.SHOT_CLOCK; g.ball = null; shot.cooldown = 0.25; R.mode = null;
+  if (best.body === P || best.body === T) {                            // the offense has it back: play on, with a fresh clock after a shot
+    if (best.body === T) { swapBodies(P, T); swapBodies(D, R); seen.length = 0; g.trailT.length = 0; }
+    const pass = fl.looseFrom === "pass";
+    fl.loose = false; if (!pass) fl.clock = RULES.SHOT_CLOCK; g.ball = null; shot.cooldown = 0.25; R.mode = null; D.mode = null;
+    Object.assign(g.ai, { t: 0, act: null, at: 0, err: 0 });
     tripleThreat();                                                    // caught, not dribbled: the dribble is still there
     fl.lane = 0;                                                       // a new count, with the ball back
-    drib.lastMove = "Offensive rebound";
-    g.fx.push({ kind: "text", text: "Offensive rebound", t: 0, x: P.x, y: P.y });
+    drib.lastMove = pass ? "Recovered" : "Offensive rebound";
+    g.fx.push({ kind: "text", text: drib.lastMove, t: 0, x: P.x, y: P.y });
   } else {
     g.fx.push({ kind: "text", text: "Rebound", t: 0, x: best.body.x, y: best.body.y });
     whistle(fl.lastTouch === "d" ? "Block recovered" : "Defensive rebound", "change");
   }
 }
-// Put everyone in place with the ball in the handler's hands and nothing in progress.
-function place(p, d, r) {
+// Two against two, a new possession: the side with the ball's own player has it, and each defender has their man.
+function seat() {
+  if (!params.mateOn) return;
+  const off = g.duo ? g.flow.offense : 0, reset = (o, n) => { for (const k of Object.keys(o)) delete o[k]; Object.assign(o, n); };
+  reset(P, makeOff(0, 0, off, true)); reset(T, makeOff(0, 0, off, false));
+  reset(D, makeDef(0, 0, 1 - off, true)); reset(R, makeDef(0, 0, 1 - off, false));
+  fitBodies();
+}
+// Where a man defender stands off the ball when play starts: between their man and the rim.
+const between = (b, k) => { const dx = HOOP.x - b.x, dy = HOOP.y - b.y, dl = Math.hypot(dx, dy) || 1; return { x: b.x + dx/dl*k, y: b.y + dy/dl*k }; };
+// Put everyone in place with the ball in the handler's hands and nothing in progress. t: the teammate's spot, two
+// against two; its defender starts between them and the rim, unless r says otherwise.
+function place(p, d, r, t = { x: 41, y: 23 }, rFixed = false) {
+  if (params.mateOn) {
+    Object.assign(T, { x: t.x, y: t.y, vx: 0, vy: 0, h: 0, jumpT: -1, land: 0, up: -1 });
+    if (!rFixed) r = between(t, 3.5);
+  }
   Object.assign(P, { x: p.x, y: p.y, vx: 0, vy: 0, h: 0, jumpT: -1, land: 0, up: -1 });
   Object.assign(D, { x: d.x, y: d.y, vx: 0, vy: 0, hand: 0, h: 0, jumpT: -1, jumpAt: null, land: 0, shade: 0, threat: 0, sawPrev: false,
                      hx: d.x, hy: d.y + 0.85, hvx: 0, hvy: 0, reach: null, reachCd: 0, openT: 0, foulT: 0 });
@@ -1539,15 +1906,18 @@ function place(p, d, r) {
   Object.assign(hold, { state: "none", fakeT: 0, prints: [], live: false });
   Object.assign(drib, { phase: 0, side: 1, from: { x: 0.9, y: 0 }, to: { x: 0.9, y: 0 }, len: 0.9, hold: 0, crossing: false });
   g.ball = null; g.meterFlash = null; seen.length = 0; g.carry = null; g.flow.lane = 0;
+  g.pass = null; g.call = 0; Object.assign(g.ai, { t: 0, act: null, at: 0, err: 0 }); Object.assign(g.mate, { cut: 0, cd: 0 }); g.trailT.length = 0;
+  g.aiPrev = { shot: false, gather: false, pass: false };
 }
 function checkBall() {
+  seat();
   place(RULES.CHECK, { x: RULES.CHECK.x, y: RULES.CHECK.y - params.sag }, { x: 25, y: 8.5 });
   Object.assign(g.flow, { phase: "live", t: 0, next: null, why: "", clock: RULES.SHOT_CLOCK, loose: false, fouled: false, ft: 0, grace: RULES.GRACE });
   tripleThreat();
 }
 // Free throws: the shooter at the line, the defenders outside the lane, more than 8 ft away so every one is a clean look.
 function freeThrows() {
-  place({ x: HOOP.x, y: HOOP.y + RULES.FT_LINE }, { x: 19, y: 13 }, { x: 31, y: 13 });
+  place({ x: HOOP.x, y: HOOP.y + RULES.FT_LINE }, { x: 19, y: 13 }, { x: 31, y: 13 }, { x: 36, y: 17 }, true);
   Object.assign(g.flow, { phase: "ft", t: 0, next: null, why: "", loose: false, fouled: false });
 }
 // A dead ball: nobody moves, the ball finishes what it was doing, and when the pause is up the next thing happens.
@@ -1556,7 +1926,8 @@ function deadTick(dt) {
   g.simT += dt;
   P.vx = 0; P.vy = 0;
   if (P.up >= 0) jumpMove(dt);                                         // whoever was in the air comes down
-  for (const d of [D, R]) { d.vx = 0; d.vy = 0; }
+  for (const d of [D, R, T]) { d.vx = 0; d.vy = 0; }
+  if (T.jumpT >= 0) offJump(T, dt);
   tickBall(dt);
   if (fl.phase !== "dead") return;
   fl.t -= dt;
@@ -1576,7 +1947,7 @@ function setRules(on) {
   g.flow.on = !!on;
   if (on) { newGame(); return; }
   Object.assign(g.flow, { phase: "live", loose: false, why: "" });
-  place({ x: 25, y: 26 }, { x: 25, y: 20 }, { x: 25, y: 9.5 }); shot.cooldown = 0;
+  seat(); place({ x: 25, y: 26 }, { x: 25, y: 20 }, { x: 25, y: 9.5 }); shot.cooldown = 0;
 }
 
 // ---------- Preview: what would a shot from here be? ----------
@@ -1623,22 +1994,37 @@ function releaseNow() { if (shot.state !== "shooting") return; if (shot.t >= C.L
 //            let go: in the air, let the ball go; before the feet have left, a pump fake
 //   gather   pick the dribble up, or put a ball that has not been dribbled yet on the floor
 //   post     held, on the dribble: the post stance, back to the defender (see The post stance)
+//   pass     the right button (see Passing): with the ball, a pass; off the ball, a call for it
 // With one player, pass their input. With two, pass [side 0's input, side 1's input]: the side with the ball plays
-// offense and the other controls the on-ball defender, for whom the press is a jump as well.
+// offense and the other controls the on-ball defender, for whom the press is a jump as well. Two against two, each
+// person plays their own body wherever the ball is, and the AI plays the rest.
 function step(input) {
   const fl = g.flow, live = !fl.on || fl.phase === "live", ft = fl.on && fl.phase === "ft";
-  const two = Array.isArray(input), side = two ? fl.offense : 0, off = two ? input[side] : input;
+  const two = Array.isArray(input), ins = two ? input : [input, null], side = P.side || 0, mine = ins[side];
+  // the ball handler: a person, or their AI teammate when it has the ball
+  const human = isHuman(P), off = human ? mine : aiHandlerInput();
   keys.u = live && !!off.u; keys.d = live && !!off.d; keys.l = live && !!off.l; keys.r = live && !!off.r; keys.post = live && !!off.post;   // nobody moves at the line or on a dead ball
   mouse.x = off.x; mouse.y = off.y;
-  const was = g.prev[side], now = { shot: !!off.shot, gather: !!off.gather };
+  const was = human ? g.prev[side] : g.aiPrev, now = { shot: !!off.shot, gather: !!off.gather, pass: !!off.pass };
   if (live && now.gather && !was.gather) gather();
   if (now.shot && !was.shot) { if (live && fl.on && !ballFree()) handlerJump(); else if (live || ft) takeOff(); }
   if ((live || ft) && !now.shot && was.shot) releaseNow();
-  g.prev[side] = now;
+  if (live && now.pass && !was.pass) passPress();
+  if (!now.pass && was.pass) passRelease();
+  if (human) g.prev[side] = now; else g.aiPrev = now;
+  // a person whose teammate has the ball: off the ball. The left button jumps, the right one calls for it
+  if (!human && mine) {
+    const w = g.prev[side], n = { shot: !!mine.shot, gather: !!mine.gather, pass: !!mine.pass };
+    Object.assign(g.offIn, { u: live && !!mine.u, d: live && !!mine.d, l: live && !!mine.l, r: live && !!mine.r, x: mine.x, y: mine.y });
+    if (live && n.shot && !w.shot && T.jumpT < 0 && T.land <= 0) T.jumpT = 0;
+    if (live && n.pass && !w.pass) { g.call = C.CALL_T; g.fx.push({ kind: "text", text: "Ball!", t: 0, x: T.x, y: T.y }); }
+    g.prev[side] = n;
+  }
   if (two) {
-    const def = input[1 - side], dWas = g.prev[1 - side], dNow = { shot: !!def.shot, gather: !!def.gather };
+    const def = ins[1 - side], dWas = g.prev[1 - side], dNow = { shot: !!def.shot, gather: !!def.gather, pass: !!def.pass };
     Object.assign(g.defIn, { u: live && !!def.u, d: live && !!def.d, l: live && !!def.l, r: live && !!def.r, x: def.x, y: def.y });
-    if (g.duo && live && dNow.shot && !dWas.shot) defenderJump();
+    const mineD = isHuman(D) ? D : params.mateOn && isHuman(R) ? R : null;
+    if (mineD && live && dNow.shot && !dWas.shot) defenderJump(mineD);
     g.prev[1 - side] = dNow;
   }
   g.tick++;
@@ -1647,7 +2033,7 @@ function step(input) {
 // For keeping two copies of a game in step: a short fingerprint to compare, a copy to send, and a way to take one in.
 function digest() {
   const r = v => Math.round(v*1000), fl = g.flow;
-  return [g.tick, g.seed, r(P.x), r(P.y), r(D.x), r(D.y), r(R.x), r(R.y), fl.score[0], fl.score[1], fl.offense, fl.phase, shot.state, stats.fga].join(",");
+  return [g.tick, g.seed, r(P.x), r(P.y), r(D.x), r(D.y), r(R.x), r(R.y), r(T.x), r(T.y), fl.score[0], fl.score[1], fl.offense, fl.phase, shot.state, stats.fga].join(",");
 }
 // The copy is made by hand, not through JSON: rolling back takes one every time a guess about the other player
 // turns out wrong, many times a second.
@@ -1679,13 +2065,24 @@ function setDefender(which, on) {
   if (which === "defOn") Object.assign(D, { hand: 0, h: 0, jumpT: -1, land: 0, x: P.x, y: Math.max(5, P.y - 6), vx: 0, vy: 0 });
   else Object.assign(R, { hand: 0, h: 0, jumpT: -1, land: 0, x: 25, y: 9.5, vx: 0, vy: 0, mode: null });
 }
+// Two against two on or off. Either way it starts again: a new game under the rules, or the lab's starting spots.
+function setMates(on) {
+  params.mateOn = !!on;
+  const reset = (o, n) => { for (const k of Object.keys(o)) delete o[k]; Object.assign(o, n); };
+  if (!on) {
+    reset(P, makeOff(25, 26, 0, true)); reset(T, makeOff(41, 23, 0, false));
+    reset(D, makeDef(25, 20, 1, true)); reset(R, makeDef(25, 9.5, 1, false)); R.rim = true;
+  } else { params.rimOn = true; R.rim = false; }
+  fitBodies();
+  if (g.flow.on) newGame(); else { seat(); place({ x: 25, y: 26 }, { x: 25, y: 20 }, { x: 25, y: 9.5 }); shot.cooldown = 0; }
+}
 function resetStats() { Object.assign(stats, { fga: 0, fgm: 0, a3: 0, m3: 0, ar: 0, mr: 0, af: 0, mf: 0, fta: 0, ftm: 0, pts: 0, to: 0 }); drib.lastMove = ""; g.last = null; }
 
 // Every export binds the game it was given before running.
 const on = fn => (game, ...args) => { use(game); return fn(...args); };
 return {
   C, HOOP, TICK, RULES, FADE_NAME, clamp, frame, footSpot, pathPoint, create,
-  step: on(step), preview: on(preview), setDefender: on(setDefender), setFrame: on(setFrame), resetStats: on(resetStats), setRules: on(setRules), newGame: on(newGame),
+  step: on(step), preview: on(preview), setDefender: on(setDefender), setMates: on(setMates), setFrame: on(setFrame), resetStats: on(resetStats), setRules: on(setRules), newGame: on(newGame),
   digest: on(digest), snapshot: on(snapshot), load: on(load), lastOdds: on(lastOdds), releaseOdds: on(releaseOdds), setReleaseHook,
   // read-only helpers for drawing and readouts
   shotContext: on(shotContext), handPositions: on(handPositions), bodyFrame: on(bodyFrame), shoulder: on(shoulder), stepFoot: on(stepFoot),
