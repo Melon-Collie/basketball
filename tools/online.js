@@ -1,10 +1,11 @@
 // Plays an online game between two headless browsers on this machine, over a real WebRTC connection with a bad link
 // faked on top, and checks the two stayed together. Unlike the other tools this one runs in real time.
 //
-//   node tools/online.js [--lag 60] [--jitter 20] [--loss 5] [--seconds 20] [--delay 25] [--smooth 100] [--link | --broker ws://localhost:9000/]
+//   node tools/online.js [--lag 60] [--jitter 20] [--loss 5] [--seconds 20] [--delay 25] [--smooth 100] [--link | --broker ws://localhost:9000/] [--mates]
 //
 // lag and jitter are ms each way, loss is the percentage of input packets dropped, delay is the input delay in ms,
-// and smooth is how long a correction takes to slide away, in ms (0 turns sliding off).
+// and smooth is how long a correction takes to slide away, in ms (0 turns sliding off). --mates plays two against two:
+// the host ticks it before hosting, and both players also pass and call for the ball with the right button.
 // The two connect by exchanging codes, which needs nothing outside this machine. With --link they connect the way
 // players do, by an invite link, with the introduction service played by this script (see stand-in, below). With
 // --broker they use a real one at that address: `--broker wss://0.peerjs.com/` is the public one the page uses by
@@ -22,6 +23,7 @@ const arg = (name, def) => { const i = process.argv.indexOf('--' + name); return
 const opt = { lag: arg('lag', 60), jitter: arg('jitter', 20), loss: arg('loss', 5), seconds: arg('seconds', 20), delay: arg('delay', NaN), smooth: arg('smooth', NaN) };
 const broker = process.argv.includes('--broker') ? process.argv[process.argv.indexOf('--broker') + 1] : null;
 const link = broker !== null || process.argv.includes('--link');
+const mates = process.argv.includes('--mates');
 
 // A stand-in for the introduction service, for --link: it answers the pages' connections to it without anything
 // leaving the browser, and does what the public PeerJS service was seen to do. A new id is told OPEN and one in use
@@ -66,7 +68,7 @@ function install() {
     // how far the other player moved since the last frame: as the game has them, and as they are drawn
     const lab = window.shotLab, n = lab && lab.net;
     if (!n || !n.live) return;
-    const g = lab.game, who = g.flow.offense === n.me ? 'D' : 'P', b = g[who], e = lab.ease[who];
+    const g = lab.game, who = ['P', 'T', 'D', 'R'].find(k => g[k].main && g[k].side === 1 - n.me) || (g.flow.offense === n.me ? 'D' : 'P'), b = g[who], e = lab.ease[who];
     const cur = { who, live: g.flow.phase === 'live', now, x: b.x, y: b.y, dx: b.x + e.x, dy: b.y + e.y }, was = t.seen;
     if (was && was.who === who && was.live && cur.live && now - was.now < 30) {
       t.moved.push(Math.hypot(cur.x - was.x, cur.y - was.y)); t.drawn.push(Math.hypot(cur.dx - was.dx, cur.dy - was.dy));
@@ -101,6 +103,7 @@ const pct = (list, q) => { const s = [...list].sort((a, b) => a - b); return s.l
   const host = await player(query, null, 'big');
   let guest = null;
   try {
+    if (mates) await host.page.check('#mateOn');
     if (link) {
       // the host gets a link; the guest does nothing but open it
       await host.page.click('#netHost');
@@ -134,6 +137,7 @@ const pct = (list, q) => { const s = [...list].sort((a, b) => a - b); return s.l
         const press = s % 3.5 > 2.4 && s % 3.5 < 2.92;               // held about as long as it takes to reach the top
         if (press !== pressed) { if (press) await p.page.mouse.down(); else await p.page.mouse.up(); pressed = press; }
         if (n++ % 90 === 45) await p.page.keyboard.press('ShiftLeft');
+        if (mates && n % 70 === 20) { await p.page.mouse.down({ button: 'right' }); await p.page.mouse.up({ button: 'right' }); }   // a pass, or a call for the ball
         await new Promise(r => setTimeout(r, 12));
       }
       if (down) await p.page.keyboard.up(down);
@@ -145,7 +149,7 @@ const pct = (list, q) => { const s = [...list].sort((a, b) => a - b); return s.l
     const read = p => p.page.evaluate(() => {
       const n = window.shotLab.net, r = n.peer, g = r.sure;
       return { prints: [...r.prints], rollbacks: r.rollbacks, resyncs: r.resyncs, stood: r.stood, clock: r.clock, tick: g.tick, rtt: Math.round(r.rtt), lead: r.lead,
-               score: g.flow.score.join('-'), shots: g.stats.fga, status: document.querySelector('#netStatus').textContent, stats: document.querySelector('#netStats').textContent,
+               score: g.flow.score.join('-'), shots: g.stats.fga, mates: g.params.mateOn, status: document.querySelector('#netStatus').textContent, stats: document.querySelector('#netStats').textContent,
                frames: window.__frames, bodies: JSON.stringify(g.sideFr), big: JSON.stringify(window.FrameLib.PRESETS.big), guard: JSON.stringify(window.FrameLib.PRESETS.guard) };
     });
     const [a, b] = await Promise.all([read(host), read(guest)]);
@@ -160,12 +164,13 @@ const pct = (list, q) => { const s = [...list].sort((a, b) => a - b); return s.l
       console.log(`       the other player, frame to frame: ${far(r.frames.moved)} as the game has them; ${far(r.frames.drawn)} as drawn`);
       console.log(`       page says: ${r.status} ${r.stats}`);
     }
+    if (mates) console.log(`Two against two on both copies: ${a.mates && b.mates}.`);
     console.log(`Score ${a.score}, ${a.shots} shots. Fingerprints compared: ${common}, different: ${differ}. Clocks ${a.clock} and ${b.clock}.`);
     const errors = [...host.errors, ...guest.errors];
     const strip = f => JSON.stringify(JSON.parse(f).map(x => x && { h: x.h, w: x.w, lb: x.lb })), want = JSON.stringify([JSON.parse(a.big), JSON.parse(a.guard)].map(x => ({ h: x.h, w: x.w, lb: x.lb })));
     const bodiesOk = strip(a.bodies) === want && strip(b.bodies) === want;
     console.log(`Bodies: host's side ${bodiesOk ? 'is the big and the guest\'s the guard on both copies' : `wrong: ${a.bodies} / ${b.bodies}`}.`);
-    const bad = differ > 0 || common < 5 || errors.length > 0 || !bodiesOk;   // each side keeps its last ten or so fingerprints
+    const bad = differ > 0 || common < 5 || errors.length > 0 || !bodiesOk || (mates && !(a.mates && b.mates));   // each side keeps its last ten or so fingerprints
     if (errors.length) console.log('Page errors:\n  ' + errors.join('\n  '));
     console.log(bad ? 'FAILED' : 'The two sides agreed throughout.');
     process.exitCode = bad ? 1 : 0;

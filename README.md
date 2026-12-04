@@ -20,7 +20,7 @@ Two people can play each other, one against one with no rim protector, from the 
   - `calibrate.js`: solves the noise settings against the design targets and writes `calibration.js`.
   - `calibration.js`: the generated settings, applied to the noise model when the prototype loads.
   - `measure.js`: reports make and block rates with defenders' hands in the simulation.
-  - `tests.js`, `tests-launch.js`, `tests-situation.js`, `tests-game.js`, `tests-rules.js`, `tests-rollback.js`: physics tests, the launch continuity check, the situation rules, the game played from scripted input, the rules of a game, and two-player play.
+  - `tests.js`, `tests-launch.js`, `tests-situation.js`, `tests-game.js`, `tests-rules.js`, `tests-rollback.js`, `tests-frame.js`, `tests-pass.js`, `tests-aio.js`: physics tests, the launch continuity check, the situation rules, the game played from scripted input, the rules of a game, two-player play, frames, passing in the two against two, and the AI with the ball.
 
 ## Running the simulation
 
@@ -48,6 +48,20 @@ node sim/tests-rules.js
 
 ```bash
 node sim/tests-rollback.js
+```
+
+```bash
+node sim/tests-pass.js
+```
+
+```bash
+node sim/tests-aio.js
+```
+
+The AI with the ball against scripted defenders, possession by possession (`--why` says why it took each shot, `--frames big,guard` gives it a big against your guard):
+
+```bash
+node tools/aio.js 150 --why
 ```
 
 Calibration takes about a minute and rewrites `sim/calibration.js`:

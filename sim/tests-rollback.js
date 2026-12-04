@@ -13,8 +13,8 @@ const RIM = GM.HOOP, same = (a, b) => JSON.stringify({ ...a, view: null }) === J
 //   loss          the share of input packets that never arrive. The rest arrive in whatever order their lag gives.
 //   late          side 1 starts this many ticks after side 0, as a guest does who starts when the host's word arrives
 // Fingerprints and whole games take the same lag but always arrive, and in order, as on the page.
-function pair(seed, { lag = 0, jitter = 0, loss = 0, late = 0, delay, watch, frames } = {}) {
-  const games = [0, 1].map(() => GM.create({ seed, rules: true, duo: true, frames })), wire = [], rand = RB_RAND(seed);
+function pair(seed, { lag = 0, jitter = 0, loss = 0, late = 0, delay, watch, frames, mates } = {}) {
+  const games = [0, 1].map(() => GM.create({ seed, rules: true, duo: true, frames, mates })), wire = [], rand = RB_RAND(seed);
   let clock = 0, sent = 0, bytes = 0, lastSure = [0, 0];
   const peers = games.map((g, me) => RB.create(g, me, m => {
     const text = JSON.stringify(m), loose = m.k === "i";
@@ -41,8 +41,8 @@ function pair(seed, { lag = 0, jitter = 0, loss = 0, late = 0, delay, watch, fra
 }
 function RB_RAND(seed) { let s = seed | 0; return () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0)/4294967296; }; }
 // The game these two sides should both have: a fresh one stepped with every input each of them actually gave.
-function truth(p, seed, frames) {
-  const g = GM.create({ seed, rules: true, duo: true, frames }), a = p.peers[0];
+function truth(p, seed, frames, mates) {
+  const g = GM.create({ seed, rules: true, duo: true, frames, mates }), a = p.peers[0];
   for (let t = 0; t < a.sure.tick; t++) GM.step(g, t < a.delay ? [RB.NEUTRAL, RB.NEUTRAL] : [p.given[0].get(t), p.given[1].get(t)]);
   return g;
 }
@@ -239,6 +239,25 @@ ltest("Each side brings its own frame: it is the handler with the ball and the o
   check(swapped > 0, "the ball should have changed hands");
   check(same(p.games[0], p.games[1]) && same(p.games[0], truth(p, 3, frames)), "the two copies, and the game actually played, should be one game");
   return `the ball changed hands, and side 1's big had it for ${(swapped/120).toFixed(1)} s; both copies identical`;
+});
+
+ltest("Two against two over a slow link: passes, catches and the AI teammates come out the same on both copies", () => {
+  // each person plays their own body: with the ball they pass to their AI teammate, off it they move and call for it
+  const mine = (g, me) => g.P.side === me ? (g.P.main ? g.P : g.T) : (g.D.main ? g.D : g.R);
+  const p = pair(9, { lag: 12, jitter: 4, mates: true }), seen = new Set();
+  const play = (me, t) => {
+    const g = p.peers[me].sure, s = t/120, b = mine(g, me), wave = Math.sin(s*1.7);
+    if (g.P.side === me && g.P.main) return { ...idle(g.T.x, g.T.y), pass: (s % 3) > 1 && (s % 3) < 1.05, l: wave > 0.6, r: wave < -0.6 };
+    if (g.P.side === me) return { ...idle(RIM.x, RIM.y), u: b.y > 24, d: b.y < 22, l: b.x > 14, r: b.x < 12, pass: (s % 2) > 1.5 && (s % 2) < 1.55 };
+    return { ...idle(g.P.x, g.P.y), l: wave > 0.3, r: wave < -0.3, shot: (s % 4) > 3.5 && (s % 4) < 3.52 };
+  };
+  for (let i = 0; i < 120*30; i++) { p.tick(play); const g = p.peers[0].sure; seen.add(g.drib.lastMove); }
+  p.settle();
+  const [a, b] = p.games, t = truth(p, 9, undefined, true);
+  check(a.tick === b.tick && same(a, b), "the two copies should be identical");
+  check(same(a, t), "and the same as the game played on one machine with the inputs each side gave");
+  check(seen.has("Chest pass") && (seen.has("Caught") || seen.has("Caught on the move")), `expected passes and catches: ${[...seen].join(", ")}`);
+  return `${[...seen].filter(Boolean).slice(0, 8).join(", ")}; score ${a.flow.score.join("-")}, deepest replay ${p.stats.deepest}`;
 });
 
 ltest("Lost, late and out-of-order packets cost nothing but deeper replays", () => {
