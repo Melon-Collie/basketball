@@ -66,6 +66,17 @@ function backDown(s, d) {
   for (let i = 0; i < ticks(2); i++) GM.step(g, { ...AIM, post: true, u: true });
   return d0 - out(g);
 }
+// Tight contests, for blocks: the defender 2.2 to 3.4 ft off, straight in front or to either side, from 15 and 20 ft,
+// over a few seeds (the AI's jump timing is a little off each time). The share of them blocked.
+function blocks(s, d) {
+  let n = 0, b = 0;
+  for (const dist of [2.2, 2.6, 3.0, 3.4]) for (const ang of [-0.5, 0, 0.5]) for (const at of [15, 20]) for (let seed = 1; seed <= 3; seed++) {
+    const g = game(s, d, { seed }); place(g, at); settle(g);
+    Object.assign(g.D, { x: g.P.x + Math.sin(ang)*dist, y: g.P.y - Math.cos(ang)*dist, vx: 0, vy: 0 });
+    const o = rise(g); n++; b += o.block;
+  }
+  return b/n;
+}
 // Driving in and going up from 7 ft, nobody there: does the ball get over the rim?
 function dunk(s) {
   const g = game(s, null, { def: false }); settle(g, 0.25);
@@ -91,7 +102,7 @@ console.log(`Going up on a drive from 7 ft: ${KEYS.map(k => `${P[k].name} ${dunk
 const memo = new Map(), once = (fn, s, d) => { const k = `${fn.name}|${s}|${d}`; if (!memo.has(k)) memo.set(k, fn(s, d)); return memo.get(k); };
 table('Closeout: three from 23 ft, the defender 8 ft off and closing', (s, d) => { const o = once(closeout, s, d); return `${pct(o.make)} c ${o.c.toFixed(2)}`; }, 'make chance, contest');
 table('A hand in the face: 17 ft, the defender set 2.5 ft off', (s, d) => { const o = once(inFace, s, d); return `${pct(o.make)} c ${o.c.toFixed(2)}`; }, 'make chance, contest');
-table('Blocked, of those same shots in the face', (s, d) => pct(once(inFace, s, d).block));
+table('Blocked, of tight contests', (s, d) => pct(once(blocks, s, d)), 'the defender 2.2 to 3.4 ft off, at three angles, from 15 and 20 ft');
 table('A drive from the top', (s, d) => { const v = once(drive, s, d); return v < -50 ? 'lost it' : `${v >= 0 ? '+' : ''}${v.toFixed(1)} ft`; }, 'ft ahead of the defender after 1.2 s');
 table('Backing down from 15 ft', (s, d) => `${once(backDown, s, d).toFixed(1)} ft`, 'ft gained in 2 s');
 console.log(`\nWorked out in ${((Date.now() - t0)/1000).toFixed(1)} s.`);

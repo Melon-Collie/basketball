@@ -126,6 +126,29 @@ ftest("Dunks are the body's: on the move the anchor and the big get the ball ove
   return `driving in and going up from 7 ft: guard ${kinds[0]}, anchor ${kinds[1]}, long wing ${kinds[2]}, big ${kinds[3]}`;
 });
 
+ftest("Blocks: tight contests between two of a size are blocked about 1 in 10; a big blocks a guard far more than the other way", () => {
+  // the defender 2.2 to 3.4 ft off, straight in front or to either side, from 15 and 20 ft, over a few seeds
+  const rate = (s, d) => {
+    let n = 0, b = 0;
+    for (const dist of [2.2, 2.6, 3.0, 3.4]) for (const ang of [-0.5, 0, 0.5]) for (const at of [15, 20]) for (let seed = 1; seed <= 3; seed++) {
+      const g = GM.create({ seed, frames: { P: FR.PRESETS[s], D: FR.PRESETS[d] } }); GM.setDefender(g, "rimOn", false);
+      Object.assign(g.P, { x: RIM.x, y: RIM.y + at, vx: 0, vy: 0 });
+      for (let i = 0; i < 60; i++) GM.step(g, AIM);
+      Object.assign(g.D, { x: g.P.x + Math.sin(ang)*dist, y: g.P.y - Math.cos(ang)*dist, vx: 0, vy: 0 });
+      GM.step(g, { ...AIM, shot: true });
+      for (let i = 1; i < 200 && g.shot.state === "shooting"; i++) {
+        if (g.shot.t + GM.TICK*1000 > g.shot.line) { n++; b += GM.releaseOdds(g, 100).block; break; }
+        GM.step(g, { ...AIM, shot: true });
+      }
+    }
+    return b/n;
+  };
+  const ww = rate("wing", "wing"), gb = rate("guard", "big"), bg = rate("big", "guard");
+  check(ww > 0.03 && ww < 0.2, `two anchors: ${Math.round(ww*100)}% blocked`);
+  check(gb > 3*ww && bg < ww, `a big on a guard ${Math.round(gb*100)}%, a guard on a big ${Math.round(bg*100)}%`);
+  return `blocked: ${Math.round(ww*100)}% between two anchors, ${Math.round(gb*100)}% of a guard by a big, ${Math.round(bg*100)}% of a big by a guard`;
+});
+
 if (require.main === module) {
   let pass = 0;
   for (const t of frameTests) {

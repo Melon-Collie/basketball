@@ -483,7 +483,7 @@ gtest("Bodies meeting: a runner is stopped at a set body's back and barely moves
   return `set: gave ${set.gave.toFixed(2)} ft, the dribbler stopped; sliding across: knocked back at ${slid.met.back.toFixed(1)} ft/s, the dribbler on at ${slid.met.after.toFixed(1)}`;
 });
 
-gtest("Bodies meeting: two of a size leaning on each other go nowhere, and it takes half again the weight to move someone holding their ground", () => {
+gtest("Bodies meeting: two of a size leaning on each other go nowhere, and it takes about a sixth more weight to move someone holding their ground", () => {
   // the handler leans into a player on defense who stands still, for a second
   const lean = frames => {
     const g = GM.create({ seed: 5, duo: true, frames }), away = () => ({ x: g.P.x + 2, y: g.P.y + 1.5 });
@@ -494,14 +494,14 @@ gtest("Bodies meeting: two of a size leaning on each other go nowhere, and it ta
     for (let i = 0; i < 120; i++) GM.step(g, [{ ...away(), u: true }, { x: g.D.x, y: g.D.y }]);
     return Math.hypot(g.D.x - d0.x, g.D.y - d0.y);
   };
-  const same = lean({}), lighter = lean({ D: LIGHT }), half = lean({ P: HEAVY, D: LIGHTEST });
-  check(same < 0.05 && lighter < 0.1, `holding: the same size gave ${same.toFixed(2)} ft, four fifths of it ${lighter.toFixed(2)} ft`);
-  check(half > 1.5, `a defender of 0.55 the weight should be backed down: ${half.toFixed(2)} ft in a second`);
-  return `in a second of leaning: ${same.toFixed(2)} ft against the same size, ${lighter.toFixed(2)} against four fifths of it (168 lb), ${half.toFixed(1)} for 290 lb against 160`;
+  const same = lean({}), close = lean({ D: NEAR }), lighter = lean({ D: LIGHT }), half = lean({ P: HEAVY, D: LIGHTEST });
+  check(same < 0.05 && close < 0.2, `holding: the same size gave ${same.toFixed(2)} ft, nine tenths of it ${close.toFixed(2)} ft`);
+  check(lighter > 0.5 && half > lighter, `four fifths of the weight should be backed down, and 0.55 of it further: ${lighter.toFixed(2)} and ${half.toFixed(2)} ft in a second`);
+  return `in a second of leaning: ${same.toFixed(2)} ft against the same size, ${close.toFixed(2)} against nine tenths of it (190 lb), ${lighter.toFixed(1)} against four fifths (168 lb), ${half.toFixed(1)} for 290 lb against 160`;
 });
 
-// Frames for leaning on each other: 168 lb is four fifths of the anchor's 210, and 160 against 290 is 0.55 of it.
-const LIGHT = { h: 69, w: 71, lb: 168 }, LIGHTEST = { h: 69, w: 71, lb: 160 }, HEAVY = { h: 84, w: 89, lb: 290 };
+// Frames for leaning on each other: 190 lb is nine tenths of the anchor's 210, 168 four fifths, and 160 against 290 is 0.55.
+const NEAR = { h: 77, w: 80, lb: 190 }, LIGHT = { h: 69, w: 71, lb: 168 }, LIGHTEST = { h: 69, w: 71, lb: 160 }, HEAVY = { h: 84, w: 89, lb: 290 };
 // Driving in from the top with the ball out to one side, to 15 ft, then posted up for a while so the defender is on their back.
 function postedUp(seed, { frames = null, side = 1, settle = 150, d = 15, defender = true, rim = false } = {}) {
   const g = GM.create({ seed, frames }); GM.setDefender(g, "rimOn", rim); if (!defender) GM.setDefender(g, "defOn", false);

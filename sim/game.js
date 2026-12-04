@@ -48,7 +48,7 @@ const C = {
   // Bodies meeting (see there). The anchor's mass is MASS; a body's own is its frame's (m). A body on its feet and slower than BRACE_V ft/s is
   // set, and counts as up to BRACE times its mass when something runs into it. Pressed together, each pushes toward
   // where it wants to be with LEG ft/s² of leg drive, or HOLD times that to stay where it is.
-  MASS: 1, BRACE: 10, BRACE_V: 2, LEG: 32, HOLD: 1.5,
+  MASS: 1, BRACE: 10, BRACE_V: 2, LEG: 32, HOLD: 1.15,
   BODY: { P: 0.85, R: 1.35 },   // ft: half of how close two bodies' centers can get, for the anchor (r grows with the root of mass); the rim protector covers more
   CHARGE_V: 2, CHARGE_SET: 1.5, RESTRICTED: 4,   // a charge: flying this fast into a defender moving slower than this, who is at least this far from the rim
   KT: 0.09,                      // in of depth bias per ms of post-assist timing error
@@ -83,6 +83,8 @@ const C = {
   ARM_FOUL_R: 0.6,                  // a raised hand within this of a shooter's center is on their arms, not the ball (which leaves 0.7 ft out)
   LIVE_GAP: 3.4,                    // the AI stays at least this far off a triple threat: the drive is still there, so it can't crowd the shot
   BITE_R: 3.2,                      // the AI goes up for a jumper only from inside this, where a block is possible; so only there does a fake get it in the air
+  EFFORT: 0.7, EFFORT_SD: 0.3, AIM_SD: 0.3,   // a contest: how much of its jump the AI typically gets, give or take this, and how far off the ball's line its hand is, ft
+  BITE_FAR: 3.6, JUMP_SD: 60, LATE_JUMP: 60,   // ft: from inside this, seeing a shot, it means to go up once inside BITE_R; ms: how far off its timing is, typically; and past the release it read, it no longer goes up
   SET_V: 0.5, OVER_V: 2,            // rebounding: a player moving this slowly is set; one in the air and coming into them this fast is over their back
 };
 const HOOP = { x: PHX.PHYS.RIM.x, y: PHX.PHYS.RIM.y };
@@ -107,7 +109,7 @@ const RULES = {
 
 // ---------- State ----------
 // fr: the body's frame (see Bodies); len, stand and the rest are worked out from it.
-function makeDef(x, y) { return { x, y, vx: 0, vy: 0, hand: 0, h: 0, jumpT: -1, jumpAt: null, land: 0, len: 1, stand: C.D_STAND }; }
+function makeDef(x, y) { return { x, y, vx: 0, vy: 0, hand: 0, h: 0, jumpT: -1, jumpAt: null, land: 0, len: 1, stand: C.D_STAND, plan: null, effort: 1, aimOff: 0 }; }
 function create(opts = {}) {
   const game = {
     tick: 0,                                                 // steps taken
@@ -1001,6 +1003,7 @@ function heldBallPos() {
 function recordSeen() {
   seen.push({ t: g.simT, x: P.x, y: P.y, vx: P.vx, vy: P.vy, side: drib.side, dead: hold.state !== "none" && !hold.live, live: hold.state === "pivot" && hold.live,
               rising: shot.state === "shooting" || hold.fakeT > 0, gone: shot.state === "flight", post: drib.post, ...seenBall(),
+              upMs: shot.state === "shooting" && !shot.finish ? shot.t : -1, lineMs: shot.state === "shooting" ? shot.line : 0,   // how far into a jump shot, and its release
               threat: shot.state === "idle" && ballFree() ? pullUpThreat() : 0 });
   while (seen.length > 2 && seen[1].t < g.simT - 0.7) seen.shift();
 }
@@ -1158,10 +1161,27 @@ function update(dt) {
   const sawShot = !!(perceived(params.react/1000) || {}).rising;      // they react to the shooting motion they saw
   const reacted = sawShot || shot.state === "flight";
   // The AI goes up for a shot it sees only from where it could block it. Up close it has to respect the shot, so
-  // that is also where a fake gets it in the air; from further off it keeps its feet and gets a hand up.
+  // that is also where a fake gets it in the air; from its cushion it keeps its feet, closes out and gets a hand up.
+  // Seeing a shot from inside BITE_FAR it means to go up, once inside BITE_R, timed from what it saw so its hand tops
+  // out as the ball is let go: it reads the release from the shooter's body, and gets the timing a little wrong, by
+  // JUMP_SD ms or so (a plan is that error). A late read is a late jump. A fake, seen as it starts, looks like a
+  // release coming soon, so it goes up at once.
+  const seenNow = perceived(params.react/1000) || {};
   for (const d of defenders()) {
-    if (sawShot && !d.sawPrev && d.jumpT < 0 && d.land <= 0 && !still && !(g.duo && d === D)
-        && Math.hypot(d.x - P.x, d.y - P.y) < C.BITE_R) d.jumpT = 0;
+    const ai = !still && !(g.duo && d === D), free = d.jumpT < 0 && d.land <= 0, dist = Math.hypot(d.x - P.x, d.y - P.y);
+    if (!sawShot) d.plan = null;
+    else if (!d.sawPrev && ai && seenNow.upMs < 0) {                   // a finish: up at once from close in, all out
+      d.plan = null; d.effort = 1; d.aimOff = 0;
+      if (free && dist < C.BITE_R) d.jumpT = 0;
+    } else if (!d.sawPrev && ai) {
+      d.plan = dist < C.BITE_FAR ? gauss()*C.JUMP_SD : null;
+      // and how well it gets up and gets a hand there: a contest of a jump shot is never quite the same twice
+      d.effort = clamp(C.EFFORT + C.EFFORT_SD*gauss(), 0.3, 1.3); d.aimOff = gauss()*C.AIM_SD;
+    }
+    if (sawShot && ai && free && d.plan !== null && d.plan !== undefined && dist < C.BITE_R && seenNow.upMs >= 0) {
+      const toRelease = seenNow.lineMs - seenNow.upMs - (g.simT - seenNow.t)*1000;
+      if (toRelease <= SIT.SITU.JUMP_T*500 + d.plan) { if (toRelease > -C.LATE_JUMP) d.jumpT = 0; d.plan = null; }
+    }
     d.sawPrev = sawShot;
   }
   for (const d of defenders()) {
@@ -1306,7 +1326,7 @@ function aiHand(d, dt, reaches) {
   if (shot.state === "shooting" && P.up*1000 >= C.LOAD) {
     // A ball in the air: the hand goes to it, as far as the arm reaches, and stops short of the shooter's body.
     const b = airBall(), bx = b.x - d.x, by = b.y - d.y, bd = Math.hypot(bx, by) || 1, r = Math.min((0.85 + 0.75*Math.max(d.hand, d.h))*d.reachK, bd);
-    gx = d.x + bx/bd*r; gy = d.y + by/bd*r;
+    gx = d.x + bx/bd*r - by/bd*(d.aimOff || 0); gy = d.y + by/bd*r + bx/bd*(d.aimOff || 0);
     const ox = gx - P.x, oy = gy - P.y, od = Math.hypot(ox, oy);
     if (od < C.HAND_OFF) { gx = P.x + (od ? ox/od : -tx/dist)*C.HAND_OFF; gy = P.y + (od ? oy/od : -ty/dist)*C.HAND_OFF; }
   }

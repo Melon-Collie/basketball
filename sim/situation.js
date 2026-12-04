@@ -142,7 +142,7 @@ function handSpecs(p, defs, shotT, own = null) {
     const up = Math.max(d.hand, d.jumpT >= 0 ? 1 : 0), shoulder = d.stand - arm;
     const z0 = SITU.HAND_LOW + (d.reachD || 0) + (shoulder + Math.sqrt(arm*arm - reach*reach) - SITU.HAND_LOW - (d.reachD || 0))*up;
     const jumpStart = d.jumpT >= 0 ? -d.jumpT : (d.jumpAt !== null && shotT !== null ? Math.max(0, (d.jumpAt - shotT)/1000) : null);
-    out.push({ r: SITU.HAND_R, hx: d.x + dx/dl*reach, hy: d.y + dy/dl*reach, vx: d.vx, vy: d.vy, z0, jumpStart, sx: d.x, sy: d.y, sz: shoulder, jh: SITU.HAND_JUMP + (d.jumpD || 0), i });   // i: which of defs this is
+    out.push({ r: SITU.HAND_R, hx: d.x + dx/dl*reach, hy: d.y + dy/dl*reach, vx: d.vx, vy: d.vy, z0, jumpStart, sx: d.x, sy: d.y, sz: shoulder, jh: (SITU.HAND_JUMP + (d.jumpD || 0))*(d.effort ?? 1), i });   // i: which of defs this is
   }
   return out;
 }
