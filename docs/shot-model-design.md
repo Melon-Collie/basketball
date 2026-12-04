@@ -343,7 +343,7 @@ The gather button (Shift) is a state change, not a move: it turns a dribbled bal
 | Rip through | Sweeping the ball low across the body |
 | Jab step | Free foot extended toward the defender and brought back. It matters from the triple threat, where the drive is still there |
 
-**The triple threat.** A possession starts with the ball held and the dribble still to come, and so does every catch, which for now means an offensive rebound. It is the same held-ball state as a dead dribble, with everything that allows (a set shot, a pump fake, pivots, a jab with the free foot), plus one thing more: Shift puts the ball on the floor. Shift is already the state change from dribbled to held; while the dribble is unused it is the same change the other way. A pump fake from here leaves the dribble alone. Once the ball has been dribbled and gathered again it is dead, and Shift does nothing.
+**The triple threat.** A possession starts with the ball held and the dribble still to come, and so does every catch, which for now means an offensive rebound. It is the same held-ball state as a dead dribble, with everything that allows (a set shot, a pump fake, pivots, a jab with the free foot), plus one thing more: Shift puts the ball on the floor, its first bounce on the side of the body the cursor is on. Shift is already the state change from dribbled to held; while the dribble is unused it is the same change the other way. A pump fake from here leaves the dribble alone. Once the ball has been dribbled and gathered again it is dead, and Shift does nothing.
 
 - **Why a key, and not movement.** In a held-ball stance WASD is the free foot, which is what makes a jab possible. Something has to tell a jab from a first step, and a key press does it without a hidden timer.
 - **The defender has to honor all three.** The AI stays at least 3.4 ft off a live held ball, because the drive is still there; against a dead dribble it closes to 2 ft. So a jab at it brings the ball into its reach, and a fake from that range does not get it in the air (see Pump fakes).
@@ -802,9 +802,9 @@ Catching is automatic once the ball is in reach; the cursor plays no part.
 ### Off the ball
 
 - **You:** WASD moves (15 ft/s, the speed without the ball), the cursor is your hands, the left button jumps, and the right button calls for the ball. Your teammate passes when it can get the ball to you.
-- **Your AI teammate, without the ball:** spaces to a spot on the other side of the floor from the ball. When you drive it relocates along the arc. When its defender turns to watch the ball and sags, it cuts to the rim.
-- **Your AI teammate, with the ball:** holds a triple threat. It passes to you when you call or when you are open, shoots when it is open in range or the clock is low, and otherwise gives it back to you.
-- **The defender guarding your teammate:** sits between its man and the rim, sagging toward the ball. It steps up to help on a drive (the rim protector's old choice), recovers, and goes for any pass it can get to before the catcher.
+- **Your AI teammate, without the ball:** spaces to the other side of the floor from the ball, and every few seconds moves to another spot there: the wing, the corner or the slot. When you drive it drifts to the corner, or dives to the baseline when its defender has gone to help. When its defender turns to watch the ball and sags well off, it cuts to the rim.
+- **Your AI teammate, with the ball:** plays it as the AI with the ball does (see Two against two with the AI): it shoots, drives, posts up and passes. It gives it back to you when you call for it with the way clear.
+- **The defender guarding your teammate:** sits between its man and the rim, sagging toward the ball. When the ball is driven into the paint it stunts at it, and on a drive that has beaten the on-ball defender it steps up to help (the rim protector's old choice). It recovers, and goes for any pass it can get to before the catcher.
 
 **Who is who.** Matchups are fixed: your defender guards you all game, and the AI defender guards your teammate. Whoever has the ball is the ball handler for the rules, and their defender is the on-ball defender. On a catch the two offensive players trade those roles, and so do the two defenders.
 
@@ -838,13 +838,13 @@ Passing and the 2v2 are in the game (`sim/game.js`), the page and online play. `
 | Online | Each person plays their own body on both sides of the ball. A 30 s scripted 2v2 over a 100 ms link ends identical on both copies and matches a one-machine replay; two headless browsers agree over 20 s with 60 to 80 ms and 5% loss |
 | One against one | Unchanged: the archetype matrix and every earlier test give the same numbers |
 
-**The AI teammate's cut,** as built: when its defender has sagged more than 5 ft off and is nearer the ball than it is, it cuts behind them, toward the baseline first and then in to the rim, for up to 2.2 s, then waits 3.5 s before another. A pass leading it where it is going, it keeps cutting into; one thrown behind it, it comes back for. Its defender watches it a reaction time late, which is the step the cut gets.
+**The AI teammate's cut,** as built: when its defender has sagged more than 6.5 ft off and has been 4 ft nearer the ball than it is for 0.4 s, it cuts behind them, toward the baseline first and then in to the rim, for up to 2.2 s, then waits 3.5 s before another. A pass leading it where it is going, it keeps cutting into; one thrown behind it, it comes back for. Its defender watches it a reaction time late, which is the step the cut gets.
 
 **First guesses, to revisit:** every speed, wind-up and arc above; the 6 ft magnetism radius; how close a defender has to be to pick a pass and how soon; the AI teammate's spots, when it cuts, and when it shoots (open by 8 ft inside 24 ft, or with under 3 s on the clock).
 
 ## The AI with the ball
 
-Alone, you play both ends. Under the rules, possessions alternate as they do online, and when the other side has the ball the AI plays its player and you guard it. Each side keeps its own body all game: yours has the ball on your possessions and guards on theirs, and the opponent's does the opposite. The switch is **AI opponent attacks on its possessions** (`params.bothEnds`), on in the page and off in a game made without it. Off, side 0 has the ball every possession as before: you take every possession yourself, for both sides. It is one against one only for now. Two against two, alone, still keeps you on offense.
+Alone, you play both ends. Under the rules, possessions alternate as they do online, and when the other side has the ball the AI plays its player and you guard it. Each side keeps its own body all game: yours has the ball on your possessions and guards on theirs, and the opponent's does the opposite. The switch is **AI opponent attacks on its possessions** (`params.bothEnds`), on in the page and off in a game made without it. Off, side 0 has the ball every possession as before: you take every possession yourself, for both sides. Two against two, see Two against two with the AI.
 
 **One input, both ways.** The AI plays through the same input a person does: WASD, the cursor as the ball hand, the button, Shift and Space. So everything it does is a move you could make, and everything you can do on defense works on it. Your input is the on-ball defender's (see A player on defense, under Two players online): WASD moves, the cursor is your hand, the button jumps. The rim protector, if it is on, helps whichever side is defending.
 
@@ -854,7 +854,7 @@ Alone, you play both ends. Under the rules, possessions alternate as they do onl
 | --- | --- |
 | Triple threat | Looks for 0.35 to 0.6 s. Open and in range: a jumper. Crowded inside 3.6 ft, from 9 ft out or more: sometimes a pump fake, and if you bite, it goes by while you are in the air. Otherwise the ball goes on the floor |
 | Room for a jumper | 3.5 ft inside 12 ft, 5 ft from mid-range, 6.5 ft from three, less 0.45 s of the speed you are closing at, and 1.5 ft less for every foot of reach it has over you (more for every foot less). Range: 22 ft, or a three from up to 26 ft |
-| On the dribble | Picks one: a pull-up if it has room, a post-up if it is the bigger body, a drive at a shoulder (the one away from you, most of the time), or a dribble to another spot to look again. The ball is on the hand away from you |
+| On the dribble | Picks one: a pull-up if it has room, a post-up if it is the bigger body, a drive at a shoulder (the one away from you, most of the time), or a dribble to another spot to look again. The ball is on the hand away from you: within 7 ft of you, on the far side of its body from you, so a reach finds an arm or the body first. Out of a triple threat its first bounce is on the side it is going |
 | Drive | Goes at your shoulder, then to the rim once past you. Inside 7 ft and still going at the rim: a layup or a dunk, slowing to under the layup speed limit first. You in the way from 8 to 12.5 ft: a floater, or a euro round you. Cut off: crosses over if you have overplayed that side, pulls up if it has room (a step back first if you are on top of it), else backs out to the arc and starts again. A drive gets 2.2 s |
 | Post-up | A bigger body (more reach or weight than you) goes to the block, backs you down with the ball on its far hip, and after 1.6 s or inside 8.5 ft turns: a hook in close, a drop step about a third of the time, a turnaround further out |
 | Dead dribble | Fakes once if you are within 3 ft, then shoots |
@@ -869,14 +869,50 @@ In `sim/game.js` (The AI with the ball) and the page. `sim/tests-aio.js` covers 
 
 | Defender | Points a possession | What it shot |
 | --- | --- | --- |
-| None | 2.23 | Threes (45%), pull-ups (63%), layups (77%) |
-| Soft | 1.38 | Floaters (46%), open threes (42%), layups (74%), jumpers |
-| Solid | 1.41 | Layups (65%), floaters (34%), a few jumpers |
-| Pressure | 1.53 | Layups (76%): it goes by a defender that close |
+| None | 2.31 | Threes (47%), pull-ups (61%), layups (79%) |
+| Soft | 1.29 | Floaters (40%), open threes (52%), layups (56%), jumpers |
+| Solid | 1.35 | Layups (64%), floaters (40%), a few jumpers |
+| Pressure | 1.53 | Layups (74%): it goes by a defender that close |
 
-With different bodies, a big on a guard posts up (about two in five of its shots are hooks, drop steps and turnarounds) and shoots threes over them; a guard on a big drives on every possession. Against every defender, every possession ends in a shot or a turnover inside the clock, with no travelling and no three seconds. The one against one without it, the archetype matrix and every earlier test are unchanged.
+With different bodies, a big on a guard posts up (about two in five of its shots are hooks, drop steps and turnarounds) and shoots threes over them; a guard on a big drives on nearly every possession. Against every defender, every possession ends in a shot or a turnover inside the clock, with no travelling and no three seconds. The one against one without it, the archetype matrix and every earlier test are unchanged.
 
 **First guesses, to revisit:** all of it. The scripted defenders don't box out, slide late and never take a charge on purpose, so the points above are high; a person is the real test. Things to watch: whether it settles for floaters too often against a sagging big, whether its crossovers are too easy to pick, and whether the post-up is too strong for a big body.
+
+## Two against two with the AI
+
+Two against two, alone, with **AI opponent attacks on its possessions** on: the other side's pair is the AI's on their possessions, and you guard your own man, the handler or the other one. On yours, your AI teammate plays with you as before. **Watch** (`params.watch`, offline only) has the AI play all four, yours too, with the camera on the ball: for seeing how it plays, and catching it doing something odd. Your input does nothing while it is on. Screens and switching are not in: the defense is strict man to man.
+
+**The handler is the AI with the ball** (see The AI with the ball), plus the teammate. It passes, as a person does, with a tap of the pass button and the cursor where the ball should go, aimed where the teammate will be when it gets there, and no further than where they are heading. Through the 0.2 s wind-up the ball stays where it was, away from its defender. It throws only when the pass will get there: never past the face of a defender within 6 ft (inside 0.5 radians of straight through them), and clear of every defender's body by their pick reach and 0.6 ft, and of their hand by its reach and 0.5 ft, where each will be as it goes by. The one guarding the teammate is checked where they are, carried on as they are going, and at the same place beside the teammate's catch.
+
+| When | The pass |
+| --- | --- |
+| A person calls for it | Given, with the way clear |
+| The teammate's defender comes to the ball | To the one they left: a kick-out from inside 14 ft, else "help came". Waiting at the rim on a drive, the same from inside 15 ft, a dump-off from inside 8 ft |
+| A cut has its defender behind it | To the cutter, on the last leg of the cut |
+| A drive stopped, or blocked at floater range | Out, half the time |
+| From the triple threat, or after 1.2 s on the ball, with nothing itself | A swing to the teammate behind the arc, now and then |
+| 4 s on the ball, or a dead dribble | Moved on |
+
+**Off the catch it is quicker:** an open shot from a catch goes 85% of the time after a 0.12 s look, and a defender running out at it hard, from inside 10 ft, gets driven by. Caught on the move out of range, it jump stops and reads. Two against two it also drives a little less from a look (62% of its choices, not 90%), so the ball moves before it goes.
+
+**Defending,** the on-ball AI runs out at a new handler more than 6 ft off at closeout speed with its hand up, and the help defender stunts at a ball driven into the paint (half the way to it, at closeout speed), and goes back to its man when the ball goes out. Both are two against two only: one against one is unchanged.
+
+### Status: built
+
+In `sim/game.js` and the page (**Watch**, under Tuning). `sim/tests-team.js` covers it, and `tools/team.js` plays whole games with the AI on all four and reports what the possessions looked like, with oddities a person watching would call weird (the two on offense bunched within 6 ft for 1.5 s, a defender 15 ft from their man for 2 s, a handler standing still for 3 s, the teammate frozen for 4 s, a pass straight back within 1.5 s, a shot clock violation). Anchor bodies, 300 possessions, over four seeds:
+
+| What | Result |
+| --- | --- |
+| Points a possession | 0.74 to 0.81 |
+| Length | 6.1 to 6.4 s |
+| Passes | 0.8 to 0.9 a possession, about 95% caught: mostly swings, then kick-outs, passes out of a stopped drive and out of help |
+| Shots, and how many go in | Floaters (34 to 42%) most, then layups (27 to 39%), then jumpers (27 to 43%); 35 to 45% of shots within 3 s of a catch |
+| Oddities | About one in 60 possessions: a pass straight back, or a moment bunched |
+| Turnovers | No shot clock violations, travels or three seconds |
+
+**Found on the way, and fixed for everyone:** the first bounce out of a triple threat went to whichever hand last had the ball, wherever the cursor was, so a drive one way bounced it on the other, into the defender. It now goes to the cursor's side. The archetype matrix is unchanged.
+
+**First guesses, to revisit:** every distance and chance above. Things to watch: floaters are still its most common shot; its post hooks from 8 to 10 ft against the AI defender, set behind it, are nearly all blocked; the AI defender's reach finds the ball hand's arm and fouls often (about one possession in six has a reach-in); and the help defender almost never steps all the way up, as the stunt usually gets there first.
 
 ## The game: possessions and rules
 
@@ -1246,11 +1282,11 @@ Full physics is built, the game runs outside the page, and there is a first set 
 - **A dunk's carry is a straight line at a fixed speed,** not a simulated arm.
 - **Free throws only exist under the game rules.** In the shot lab, fouls and and-ones are still only labeled.
 - **The rules are a first pass:** bare rebounding and no rebound off the last free throw (see The game).
-- **The AI with the ball is a first version,** one against one only (see The AI with the ball). It doesn't pass, so two against two alone still keeps you on offense; it has no hesitation or in-and-out moves, and it reads you as you are, not late.
+- **The AI with the ball is a first version** (see The AI with the ball, and Two against two with the AI). It has no hesitation or in-and-out moves, it reads you as you are, not late, and it doesn't throw bounce passes or lobs. Two against two there are no screens, no switching, and no three against three yet.
 - **Dribbling isn't final:** no between the legs or behind the back yet. A spin exists only out of the post stance.
 - **Contact only moves bodies and calls charges and over the back.** Running into a dribbler doesn't threaten the ball, a defender who isn't set isn't called for blocking, and nobody falls.
-- **Passing is a first version.** No pass fakes, no screens, no off-ball three seconds, and the AI teammate never dribbles: with the ball it holds, shoots, or gives it back. Its frame, and the AI defender's, is the anchor, with no picker yet.
-- **The AI teammate's cuts rarely get open.** Its defender plays between it and the rim, so a cut straight in runs into them; it gets a step only when its defender has sagged off to help.
+- **Passing is a first version.** No pass fakes, no screens, and no off-ball three seconds. The AI teammate's frame, and the AI defender's, is the anchor, with no picker yet.
+- **The AI teammate's cuts rarely get open.** Its defender plays between it and the rim, so a cut straight in runs into them; it gets a step only when its defender has sagged off to help, and the AI handler passes to a cut only with the defender behind it.
 - **The rim protector's step-up choice is shown in the panel;** in the real game, reading its position should be the skill.
 - **How often a player blocks a tight jumper is not known yet.** The arm now has a length, a block has a window of about 170 ms, and its edges are tips (see Calibration). Whether that lands near the frames target of about 1 in 12 tight contests depends on how people time their jumps, which only play will show.
 - **A defender's jump after the release does nothing,** because a shot's flight is worked out at the release. For a jumper the ball is out of reach by then anyway; for a floater or a layup near the rim it may not be.
@@ -1265,7 +1301,7 @@ Full physics is built, the game runs outside the page, and there is a first set 
 5. **Rebounding:** misses are live balls on real caroms, and jumping, boxing out, the AI boxing the shooter out and reading the ball off the rim, and its reaction time are in. Size and strength wait for frames.
 6. **Post play:** the stance is in (see The post stance): back to the defender, backing down, facing up and spinning. Next are shots and the drop step out of it, then the AI's other ways of guarding it.
 7. **Human defense controls:** a first version is in for the on-ball defender (see Two players online). Two against two, the person on defense also guards off the ball, and their hand deflects passes.
-8. **The AI with the ball:** one against one is in (see The AI with the ball): alone you play both ends and it plays the other side. Next: two against two, where it passes to its teammate and you guard yours or theirs, and a frame picker for both sides' AI teammates.
+8. **The AI with the ball:** one against one and two against two are in (see The AI with the ball, and Two against two with the AI): alone you play both ends and it plays the other side, passing to its teammate, and a watch mode plays all four. Next: screens, three against three, and a frame picker for both sides' AI teammates.
 
 **Engineering:** the whole game now runs outside the page. Physics, launch, noise, the situation rules and the game itself are modules in `sim/`, tested in Node, and the page only handles input and drawing. The game is deterministic on one JavaScript engine. Across engines that is not guaranteed, because functions like `Math.sin` may differ in their last digits, which matters for how online play keeps two machines in step.
 

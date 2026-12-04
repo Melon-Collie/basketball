@@ -247,7 +247,9 @@ dd small{color:var(--muted)}
         <h2>Tuning</h2>
         <label class="check" style="margin-top:0"><input id="rules" type="checkbox" checked> Game rules: score, shot clock, possessions</label>
         <label class="check"><input id="bothEnds" type="checkbox" checked> AI opponent attacks on its possessions</label>
-        <p class="caption">Under the rules, on your own: when the other side has the ball the AI plays it with the opponent’s body, and you defend with yours. Off, you take every possession yourself, for both sides. One against one only, for now.</p>
+        <p class="caption">Under the rules, on your own: when the other side has the ball the AI plays it with the opponent’s body, and you defend with yours. Two against two it plays both of theirs, and you guard your own man. Off, you take every possession yourself, for both sides.</p>
+        <label class="check"><input id="watch" type="checkbox"> Watch: the AI plays everyone</label>
+        <p class="caption">Offline: the AI plays every player on both sides, yours too, and the camera follows the ball. For watching how the AI plays, and catching it doing something odd. Your keys and mouse do nothing while it is on.</p>
         <div class="slider"><label for="aiMs">AI’s release <output id="o-aiMs"></output></label><input id="aiMs" type="range" min="0" max="80" step="5" value="30"><div class="hint">How far off the AI’s shot timing is, typically, when it has the ball. Lower is a better shooter.</div></div>
         <p class="sub-h">Jump shooting</p>
         <div class="slider"><label for="tAssist">Timing assist <output id="o-tAssist"></output></label><input id="tAssist" type="range" min="0" max="60" step="1" value="15"><div class="hint">Release error inside this window costs nothing.</div></div>
@@ -483,7 +485,9 @@ const widthOf = (name, b) => b.rim ? SHOULDERS.R : SHOULDERS.P*(b.r || C.BODY.P)
 // Where the ball is when it is out of everyone's hands: a shot, a loose ball or a pass.
 const ballOut = () => G.ball && G.ball.path ? pathPoint(G.ball) : null;
 // Your own player: the one you play wherever the ball is. Alone that is side 0's; online, your side's.
-const myBody = () => { const me = net && net.live ? net.me : 0; return [P, D, M, R].find(b => b.main && b.side === me) || P; };
+// Watching, nobody is yours: the camera follows the ball.
+const watching = () => params.watch && !(net && net.live);
+const myBody = () => { if (watching()) return P; const me = net && net.live ? net.me : 0; return [P, D, M, R].find(b => b.main && b.side === me) || P; };
 function lookOf(name, b, want, exact) {
   const ta = Math.atan2(want.y, want.x);
   let l = look[name];
@@ -622,7 +626,7 @@ function draw() {
     ctx.beginPath(); ctx.arc(px, py, ppf*1.6, 0, 2*Math.PI); ctx.stroke(); ctx.restore();
   }
   // two against two, or playing both ends, a ring under your own player, so you can find them
-  if (params.mateOn || (params.bothEnds && G.flow.on && !G.duo)) { const me = myBody(), [ux, uy] = S0(me.x + (ease[nameOf(me)] || ease.P).x, me.y + (ease[nameOf(me)] || ease.P).y);
+  if (!watching() && (params.mateOn || (params.bothEnds && G.flow.on && !G.duo))) { const me = myBody(), [ux, uy] = S0(me.x + (ease[nameOf(me)] || ease.P).x, me.y + (ease[nameOf(me)] || ease.P).y);
     ctx.save(); ctx.strokeStyle = T.accent; ctx.lineWidth = ppf*0.16; ctx.globalAlpha = 0.9;
     ctx.beginPath(); ctx.ellipse(ux, uy, ppf*1.35, ppf*0.85, 0, 0, 2*Math.PI); ctx.stroke(); ctx.restore(); }
   if (params.rimOn) drawDefender(R, "R", sideColor(1 - G.flow.offense));
@@ -1016,6 +1020,7 @@ for (const k of Object.keys(fmt)) {
 }
 $("defOn").addEventListener("change", e => GM.setDefender(G, "defOn", e.target.checked));
 $("bothEnds").addEventListener("change", e => { GM.setBothEnds(G, e.target.checked); clearLast(); renderBoard(); settle(); });
+$("watch").addEventListener("change", e => { GM.setWatch(G, e.target.checked); clearLast(); renderBoard(); settle(); });
 // where the shot meter is drawn is the player's own choice, remembered by this browser where it can be
 $("meterAtCursor").checked = meterAtCursor;
 $("meterAtCursor").addEventListener("change", e => { meterAtCursor = e.target.checked; try { localStorage.setItem("shotLab.meterAtCursor", meterAtCursor ? "1" : "0"); } catch (err) { /* not remembered */ } });
@@ -1025,7 +1030,7 @@ $("rimOn").addEventListener("change", e => { rimChoice = e.target.checked; GM.se
 function teams(on) {
   GM.setMates(G, on);
   if (!on) GM.setDefender(G, "rimOn", rimChoice);
-  $("rimOn").checked = params.rimOn; $("rimOn").disabled = on; $("bothEnds").disabled = on;
+  $("rimOn").checked = params.rimOn; $("rimOn").disabled = on;
 }
 $("mateOn").addEventListener("change", e => { teams(e.target.checked); clearLast(); renderBoard(); settle(); });
 
@@ -1033,7 +1038,7 @@ $("mateOn").addEventListener("change", e => { teams(e.target.checked); clearLast
 // Every setting under Tuning, and the opponent's body, is remembered by this browser where it can be, and put back
 // when the page opens and when an online game ends. A new game keeps them. ?lab still opens with the rules off.
 const SETTINGS_KEY = "shotLab.settings", OPP_KEY = "shotLab.frame.opponent";
-const CHECKS = ["rules", "bothEnds", "mateOn", "defOn", "rimOn"], SLIDERS = Object.keys(fmt);
+const CHECKS = ["rules", "bothEnds", "watch", "mateOn", "defOn", "rimOn"], SLIDERS = Object.keys(fmt);
 function saveSettings() {
   if (net && net.live) return;                                       // online the settings are the host's, for that game
   const o = {};
@@ -1050,8 +1055,9 @@ function applySettings(o) {
   rimChoice = want("rimOn");
   params.defOn = want("defOn"); $("defOn").checked = params.defOn;
   params.bothEnds = want("bothEnds"); $("bothEnds").checked = params.bothEnds;
+  params.watch = want("watch"); $("watch").checked = params.watch;
   const mates = want("mateOn"); $("mateOn").checked = mates;
-  if (mates !== !!params.mateOn) teams(mates); else { if (!mates) params.rimOn = rimChoice; $("rimOn").checked = params.rimOn; $("rimOn").disabled = mates; $("bothEnds").disabled = mates; }
+  if (mates !== !!params.mateOn) teams(mates); else { if (!mates) params.rimOn = rimChoice; $("rimOn").checked = params.rimOn; $("rimOn").disabled = mates; }
   GM.setDefender(G, "defOn", params.defOn); if (!mates) GM.setDefender(G, "rimOn", rimChoice);
   const rules = LAB ? false : want("rules"); $("rules").checked = rules;
   GM.setRules(G, rules);                                              // a new game, or the lab, with everything above
@@ -1183,7 +1189,7 @@ function hostStart(mine) {
   if (mine.started || net !== mine) return;
   mine.started = true; clearTimeout(mine.waitT);
   const delay = QUERY.has("delay") ? clamp(Math.round(queryNum("delay")/1000/GM.TICK), 0, 12) : RB.DELAY;
-  const start = { k: "start", build: BUILD, seed: Math.floor(Math.random()*4294967296), params: { ...params, defOn: true, rimOn: !!params.mateOn }, delay,   // one against one: no rim protector; two against two: the teammates' defenders
+  const start = { k: "start", build: BUILD, seed: Math.floor(Math.random()*4294967296), params: { ...params, defOn: true, rimOn: !!params.mateOn, watch: false }, delay,   // one against one: no rim protector; two against two: the teammates' defenders
                   frames: [frames[0], mine.theirFrame || null] };
   send(start); begin(start);
 }

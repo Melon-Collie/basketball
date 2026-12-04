@@ -106,12 +106,13 @@ ptest("In the air the right button is a jump pass: the ball goes at once, and co
 
 ptest("Caught on the move is gather steps with the dribble still there: Shift puts it on the floor", () => {
   const g = fresh({}, true); settle(g, aimT(g));
-  // your teammate running at the rim from the wing; lead them
+  // your teammate running at the rim from the wing, their defender left behind under the rim; lead them
   const lead = () => ({ x: g.T.x + g.T.vx*0.5, y: g.T.y + g.T.vy*0.5 });
   g.mate.cut = 0; g.mate.cd = 99;
   let what = "";
   for (let i = 0; i < 200 && !what.startsWith("Caught"); i++) {
     Object.assign(g.T, { vx: -9, vy: -6 });                            // keep them coming
+    Object.assign(g.R, { x: RIM.x, y: RIM.y + 3, vx: 0, vy: 0 });
     GM.step(g, { ...lead(), pass: i === 0 });
     if (g.drib.lastMove.startsWith("Caught") || g.drib.lastMove === "Intercepted" || g.drib.lastMove === "Deflected") what = g.drib.lastMove;
   }

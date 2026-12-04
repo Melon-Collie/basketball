@@ -136,7 +136,7 @@ function create(opts = {}) {
     seed: (opts.seed ?? 1) | 0,                              // the game's random stream
     forced: [],                                              // values the next random rolls will take, for tests
     prev: [{ shot: false, gather: false, pass: false }, { shot: false, gather: false, pass: false }],   // each side's buttons as of the last tick, to see presses and releases
-    aiPrev: { shot: false, gather: false, pass: false },     // the AI teammate's, when it has the ball
+    aiPrev: { shot: false, gather: false, pass: false },     // the AI's, when it has the ball
     // Settings, the same for every player. None of them is a rating: each is the thing itself, in its own units.
     //   tAssist ms, bonus %, aAssist %, drift x       the shot: free timing error, what a perfect release tightens, aim help, how far momentum moves the release line
     //   fadeIn in                                      scatter that moving at 5 ft/s in the air adds to a jumper (a fadeaway's speed)
@@ -147,7 +147,8 @@ function create(opts = {}) {
     params: { tAssist: 15, bonus: 30, aAssist: 40, drift: 0, fadeIn: 2, layupSpeed: 11.4, readMs: 260, reachWait: 1.8, reachEvery: 3, stepUp: 50,
               defOn: true, rimOn: true, sag: 4.5, react: 250,
               mateOn: !!opts.mates, passAssist: 50,          // two against two (see Passing and teammates); pass magnetism, %
-              bothEnds: !!opts.bothEnds, aiMs: 30 },         // alone, one against one: you defend when the other side has the ball, and how far off the AI's release is, ms (see The AI with the ball)
+              bothEnds: !!opts.bothEnds, aiMs: 30,           // alone: you defend when the other side has the ball, and how far off the AI's release is, ms (see The AI with the ball)
+              watch: !!opts.watch },                         // alone: the AI plays every body, and you watch
     // The ball handler. up: s into a jump with the ball, or -1; v0x, v0y: the velocity they arrived with; lift: how
     // much of a full jump this one is. h: how high they are, 0 to 1. jumpT, land: a jump for a loose ball, as for a defender.
     P: makeOff(25, 26, 0, true),
@@ -156,9 +157,9 @@ function create(opts = {}) {
     R: makeDef(25, 9.5, 1, false),                           // rim protector; in the two against two, the teammate's defender
     // Passing. pass: the handler's pass being wound up, or null: { t s since the press, held, taps, lob }. call: s left
     // that a call for the ball is heard. ai: what the AI teammate is doing with the ball.
-    pass: null, call: 0, ai: { t: 0, act: null, at: 0, err: 0 },
+    pass: null, call: 0,
     ao: aoFresh(),                                           // the AI playing the other side's player with the ball (see The AI with the ball)
-    mate: { cut: 0, cd: 0, leg: 0, cx: 0, cy: 0, wx: 0, wy: 0 },
+    mate: { cut: 0, cd: 0, leg: 0, cx: 0, cy: 0, wx: 0, wy: 0, move: 2.5, spot: 0, tx: 0, ty: 0, sag: 0 },   // move: MATE_MOVE[0]
     trailT: [],                                              // where the teammate has been, for the defender guarding them                   // the AI teammate off the ball: a cut under way, and the wait before another
     offIn: { u: false, d: false, l: false, r: false, x: 25, y: 20 },   // a person's keys and cursor while their teammate has the ball
     mouse: { x: 25, y: 5.25 },                               // the cursor, in court coordinates
@@ -210,14 +211,15 @@ let g, P, T, D, R, mouse, keys, shot, drib, hold, seen, stats, params;
 function use(game) {
   g = game; ({ P, T, D, R, mouse, keys, shot, drib, hold, seen, stats, params } = game);
   fitBodies();
-  if (!g.duo && params.bothEnds && !params.mateOn && P.side === 1 && game.theirStats) stats = game.theirStats;
+  if (!g.duo && P.side === 1 && game.theirStats) stats = game.theirStats;   // side 1 only has the ball when the AI plays it
 }
 // Each side's frame onto the body it plays now, and every body's numbers worked out from its frame. One against one,
 // the side with the ball is the handler. Two against two every body is someone's all game (side, main), so its frame
 // goes with it when the ball does.
-// Whether the sides take turns with the ball: online, and alone when you play both ends. Otherwise side 0 has it
-// every possession, and the score still goes to whichever side's turn it is.
-const turns = () => g.duo || (params.bothEnds && !params.mateOn);
+// Whether the sides take turns with the ball: online, and alone when you play both ends or watch. Otherwise side 0
+// has it every possession, and the score still goes to whichever side's turn it is.
+const watching = () => params.watch && !g.duo;
+const turns = () => g.duo || params.bothEnds || watching();
 function fitBodies() {
   const sides = g.sideFr || [], off = turns() ? g.flow.offense : 0;
   if (params.mateOn) for (const b of [P, T, D, R]) b.fr = (b.main ? sides[b.side] : g.mateFr[b.side]) || null;
@@ -228,10 +230,10 @@ function fitBodies() {
 // Two against two, the four bodies keep their places in the rules: P has the ball (or last had it), T is P's teammate,
 // D guards P and R guards T. Each body is someone's all game: side 0 or 1, the side's own player (main) or its AI
 // teammate. A person plays their side's main body; alone, that is side 0's, on offense every possession, unless they
-// play both ends (one against one), when the AI has side 1's on offense and they guard it.
+// play both ends, when the AI has side 1's on offense and they guard it. Watching, nobody is a person.
 // When the teammate takes the ball, the two offensive bodies trade places, and so do the two defenders: everything
 // about a body goes with it, so each place keeps the same object (the page holds on to them).
-const isHuman = b => !!b.main && (g.duo || b.side === 0) && !b.rim;
+const isHuman = b => !!b.main && (g.duo || b.side === 0) && !b.rim && !watching();
 function swapBodies(a, b) {
   const t = { ...a };
   for (const k of Object.keys(a)) delete a[k];
@@ -1015,6 +1017,7 @@ function tripleThreat() {
 function startDribble() {
   Object.assign(hold, { state: "none", live: false, pivot: null, free: null, prints: [], fakeT: 0 });
   Object.assign(drib, { phase: 0, crossing: false });
+  newBounce(); drib.crossing = false;                                  // the first bounce goes to the hand the cursor is on
   drib.lastMove = "Put it on the floor";
 }
 function enterPivot() {
@@ -1279,6 +1282,8 @@ function update(dt) {
       D.threat = s0.dead ? 0.8 : s0.threat;
       tx = ex + pf.u.x*cushion + pf.r.x*D.shade; ty = ey + pf.u.y*cushion + pf.r.y*D.shade;
       maxS = C.DSPEED; acc = C.DACC;                                             // the defender's frame scales both (see stepToward)
+      // two against two the ball can come to their man from a teammate: a long way off, it runs out at them, hand up
+      if (params.mateOn && Math.hypot(tx - D.x, ty - D.y) > 6) { maxS = C.CLOSE_SPEED; acc = C.CLOSE_ACC; D.threat = Math.max(D.threat, 0.8); }
     }
     const lane = laneRead(D);
     if (lane && !sawLoose) { tx = lane.x; ty = lane.y; maxS = C.CLOSE_SPEED; acc = C.CLOSE_ACC; }
@@ -1598,7 +1603,7 @@ function receive(body) {
   g.ball = null; g.pass = null; R.mode = null; D.mode = null;
   Object.assign(shot, { state: "idle", cooldown: 0.1 });
   Object.assign(drib, { phase: 0, crossing: false, post: false, faceA: null, spin: 0, hold: 0 });
-  Object.assign(g.ai, { t: 0, act: null, at: 0, err: 0 }); g.aiPrev = { shot: false, gather: false, pass: false };
+  Object.assign(g.ao, aoFresh(), { caught: true }); g.aiPrev = { shot: false, gather: false, pass: false };
   const sp = Math.hypot(P.vx, P.vy);
   if (sp < C.GATHER_SPEED || P.jumpT >= 0) { tripleThreat(); drib.lastMove = "Caught"; }
   else {
@@ -1674,13 +1679,27 @@ function moveOff(b, i, dt) {
   }
   b.x = clamp(b.x + b.vx*dt, FLOOR.x0, FLOOR.x1); b.y = clamp(b.y + b.vy*dt, FLOOR.y0, FLOOR.y1); keepOffRim(b);
 }
-// The AI teammate without the ball. It spaces to the other side of the floor from the ball, drifts to the corner on a
-// drive, and cuts to the rim when its defender has sagged off to watch the ball. A pass coming its way, it goes to meet.
-function mateSpot() {
-  const side = Math.abs(P.x - 25) < 4 ? (T.x < 25 ? -1 : 1) : (P.x < 25 ? 1 : -1);
+// The AI teammate without the ball. It spaces to the other side of the floor from the ball, behind the arc, and every
+// few seconds moves to another spot there (MATE_SPOTS: the wing, the corner, the slot), at least MATE_ROOM ft from the
+// ball. On a drive it drifts to the corner, or, with its defender gone to help, to the dunker spot by the baseline. It
+// cuts to the rim when its defender has sagged off to watch the ball. A pass coming its way, it goes to meet.
+const MATE_SAG = 6.5, MATE_SAG_T = 0.4;
+const MATE_SPOTS = [{ x: 17, y: 17.75 }, { x: 22.5, y: 0.25 }, { x: 8, y: 24 }], MATE_ROOM = 12, MATE_MOVE = [2.5, 4.5];   // ft across from the middle, ft out from the rim
+function mateSpot(dt) {
+  const m = g.mate, side = Math.abs(P.x - 25) < 4 ? (T.x < 25 ? -1 : 1) : (P.x < 25 ? 1 : -1);
   const fP = frame(P), driving = fP.dist < 16 && -(P.vx*fP.u.x + P.vy*fP.u.y) > 6 && shot.state === "idle";
-  if (driving) return { x: 25 + side*22.5, y: 5.5 };                                      // the corner
-  return { x: 25 + side*17, y: HOOP.y + 17.75 };                                           // the wing, behind the arc
+  if (driving) {
+    const helped = Math.hypot(R.x - T.x, R.y - T.y) > 7 && Math.hypot(R.x - P.x, R.y - P.y) < 9;
+    return helped ? { x: HOOP.x + side*7, y: HOOP.y + 1 } : { x: 25 + side*22.5, y: 5.5 };   // the dunker spot, or the corner
+  }
+  m.move -= dt;
+  const at = k => ({ x: 25 + side*MATE_SPOTS[k].x, y: HOOP.y + MATE_SPOTS[k].y });
+  if (m.move <= 0 || Math.hypot(at(m.spot || 0).x - P.x, at(m.spot || 0).y - P.y) < MATE_ROOM) {
+    const options = [0, 1, 2].filter(k => k !== (m.spot || 0) && Math.hypot(at(k).x - P.x, at(k).y - P.y) >= MATE_ROOM);
+    if (options.length) m.spot = options[Math.min(options.length - 1, Math.floor(pick()*options.length))];
+    m.move = MATE_MOVE[0] + (MATE_MOVE[1] - MATE_MOVE[0])*pick();
+  }
+  return at(m.spot || 0);
 }
 function mateAI(dt, sawLoose) {
   const m = g.mate, b = g.ball;
@@ -1695,9 +1714,10 @@ function mateAI(dt, sawLoose) {
   else if (g.flow.loose) tgt = { x: T.x, y: T.y };
   else {
     if (m.cd > 0) m.cd -= dt;
-    // sagged: off them and over toward the ball, looking at it
-    const fT = frame(T), sagged = Math.hypot(R.x - T.x, R.y - T.y) > 5 && Math.hypot(R.x - P.x, R.y - P.y) < Math.hypot(T.x - P.x, T.y - P.y) - 2;
-    if (!m.cut && !(m.cd > 0) && sagged && fT.dist > 14 && ballFree() && shot.state === "idle") {
+    // sagged: well off them and over toward the ball, looking at it, for a moment (MATE_SAG ft, MATE_SAG_T s)
+    const fT = frame(T), sagged = Math.hypot(R.x - T.x, R.y - T.y) > MATE_SAG && Math.hypot(R.x - P.x, R.y - P.y) < Math.hypot(T.x - P.x, T.y - P.y) - 4;
+    m.sag = sagged ? (m.sag || 0) + dt : 0;
+    if (!m.cut && !(m.cd > 0) && m.sag >= MATE_SAG_T && fT.dist > 14 && ballFree() && shot.state === "idle") {
       // behind them: down toward the baseline first, then in to the rim
       m.cut = 2.2; m.leg = 1; const k = T.x < 25 ? -1 : 1; m.cx = HOOP.x + k*2.5; m.cy = HOOP.y + 2.5; m.wx = HOOP.x + k*clamp(Math.abs(T.x - 25) - 3, 8, 14); m.wy = HOOP.y + 6;
     }
@@ -1707,8 +1727,9 @@ function mateAI(dt, sawLoose) {
       tgt = m.leg === 1 ? { x: m.wx, y: m.wy } : { x: m.cx, y: m.cy };
       if (!m.cut || (m.leg === 2 && Math.hypot(T.x - m.cx, T.y - m.cy) < 1)) { m.cut = 0; m.cd = 3.5; }
     }
-    else tgt = mateSpot();
+    else tgt = mateSpot(dt);
   }
+  m.tx = tgt.x; m.ty = tgt.y;                                          // where it is going, for whoever passes to it
   if (T.jumpT < 0) stepToward(T, tgt.x, tgt.y, C.PSPEED, C.PACC, dt);
   moveDef(T, dt); keepOffRim(T);
 }
@@ -1721,7 +1742,10 @@ function manDefense(dt, sawLoose) {
   while (tr.length > 2 && tr[1].t < g.simT - 0.7) tr.shift();
   const lag = defLag(); let s0 = tr[0]; for (let i = tr.length - 1; i >= 0; i--) if (tr[i].t <= g.simT - lag) { s0 = tr[i]; break; }
   const m = { x: s0.x + s0.vx*lag*0.8, y: s0.y + s0.vy*lag*0.8 };
-  const toBall = Math.hypot(P.x - m.x, P.y - m.y), help = clamp((toBall - 12)/30, 0, 0.35), base = between(m, 3);
+  // A ball in the paint, on the dribble, pulls it further: a stunt, to slow the drive, from which it has to get back
+  // when the ball goes out
+  const fB = frame(P), paint = ballFree() && hold.state !== "pivot" && shot.state === "idle" ? clamp((13 - fB.dist)/5, 0, 1) : 0;
+  const toBall = Math.hypot(P.x - m.x, P.y - m.y), help = Math.max(clamp((toBall - 12)/30, 0, 0.35), 0.5*paint), base = between(m, 3);
   let tx = base.x + (P.x - m.x)*help, ty = base.y + (P.y - m.y)*help, maxS = C.DSPEED, acc = C.DACC;
   const fP = frame(P), dP = fP.dist, drivingIn = -(P.vx*fP.u.x + P.vy*fP.u.y) >= SIT.SITU.DRIVE_SPEED;
   if (!R.mode && dP < 15 && drivingIn && ballFree()) {
@@ -1729,6 +1753,7 @@ function manDefense(dt, sawLoose) {
     if (params.stepUp >= 100 || (params.stepUp > 0 && beaten > (50 - params.stepUp)/12.5)) R.mode = "up";
   }
   if (R.mode && (dP > 19 || !ballFree()) && shot.state === "idle") R.mode = null;
+  if (paint > 0 && !R.mode) { maxS = C.CLOSE_SPEED; acc = C.CLOSE_ACC; }
   if (R.mode === "up") { const k = clamp(dP - 4.5, 4, 10); tx = HOOP.x - fP.u.x*k; ty = HOOP.y - fP.u.y*k; maxS = C.CLOSE_SPEED; acc = C.CLOSE_ACC; }
   const lane = laneRead(R);
   if (lane) { tx = lane.x; ty = lane.y; maxS = C.CLOSE_SPEED; acc = C.CLOSE_ACC; }
@@ -1740,36 +1765,16 @@ function manDefense(dt, sawLoose) {
   R.hand = clamp(R.hand + clamp((handUp ? 1 : 0) - R.hand, -dt/0.15, dt/0.15), 0, 1);
   aiHand(R, dt, false);
 }
-// The AI teammate with the ball: it holds a triple threat. It gives it to you when you call for it with a lane open, or
-// after a moment anyway; it shoots when it is open in range or the clock is nearly out, and finishes a catch on a cut.
-// It plays through the same input a person does: this is that input, for this tick.
+// Is the way to a spot clear for a pass: no defender within 2.5 ft of the line, past the first few feet of it?
 function laneOpen(to) {
   const ax = to.x - P.x, ay = to.y - P.y, al = ax*ax + ay*ay || 1;
   return defenders().every(d => { const t = clamp(((d.x - P.x)*ax + (d.y - P.y)*ay)/al, 0, 1); return Math.hypot(P.x + ax*t - d.x, P.y + ay*t - d.y) > 2.5 || t < 0.08; });
 }
-function aiHandlerInput() {
-  const ai = g.ai, i = { u: false, d: false, l: false, r: false, x: HOOP.x, y: HOOP.y, shot: false, gather: false, post: false, pass: false };
-  if (ai.act === "shoot") {
-    if (shot.state === "shooting") { i.shot = shot.t + TICK*1000 < (shot.finish ? idealMs() - 40 : shot.line) + ai.err; return i; }
-    if (shot.state === "flight" || !ballFree()) { ai.act = null; return i; }
-    i.shot = true; return i;
-  }
-  if (!ballFree() || shot.state !== "idle") { ai.act = null; return i; }
-  ai.t += TICK;
-  if (ai.act === "pass") { i.x = T.x + T.vx*0.4; i.y = T.y + T.vy*0.4; i.pass = ai.at++ === 0; return i; }
-  const f = frame(P), dd = params.defOn ? Math.hypot(D.x - P.x, D.y - P.y) : 99, clock = g.flow.on ? g.flow.clock : 99;
-  const to = { x: T.x + T.vx*0.4, y: T.y + T.vy*0.4 };
-  if (hold.state === "steps") { if (f.dist < 9) { ai.act = "shoot"; ai.err = 0; i.shot = true; } return i; }
-  if (f.dist < 10 && dd > 3.5 && ai.t > 0.15) { ai.act = "shoot"; ai.err = Math.round(gauss()*25); i.shot = true; return i; }
-  if (ai.t < 0.3) return i;
-  if ((g.call > 0 && laneOpen(to)) || (ai.t > 1.4 && laneOpen(to) && clock > 3)) { ai.act = "pass"; ai.at = 1; i.x = to.x; i.y = to.y; i.pass = true; return i; }
-  if ((dd > 8 && f.dist < 24) || clock < 3) { ai.act = "shoot"; ai.err = Math.round(gauss()*25); i.shot = true; }
-  return i;
-}
 
 // ---------- The AI with the ball ----------
-// Alone, one against one, playing both ends (params.bothEnds): when the other side has the ball, the AI plays its
-// player and you guard them. It plays through the same input a person does: WASD, the cursor as the ball hand, the
+// Alone, playing both ends (params.bothEnds): when the other side has the ball, the AI plays its player and you guard
+// them; two against two it plays whoever has the ball, its teammate passing back and forth with it, and watching
+// (params.watch) it plays everyone. Your AI teammate with the ball is this too. It plays through the same input a person does: WASD, the cursor as the ball hand, the
 // button, Shift and Space. So everything it does is a move you could make, and everything you can do on defense
 // works on it. It looks at the floor every THINK s or so and carries on with what it decided in between; that, and a
 // release a little off (params.aiMs, ms), is all that keeps it from playing perfectly. What it does:
@@ -1781,6 +1786,8 @@ function aiHandlerInput() {
 //   post            a bigger body gets to the block, backs you down and turns into a hook, a drop step or a turnaround
 // With a dead dribble it fakes once if you are close, then shoots. It shoots whatever it has with the clock nearly
 // out, and gets out of the lane before three seconds.
+// Two against two it passes too (see Two against two with the AI in the design doc): to a call, out of help, to a cut
+// that has beaten its man, out of a stopped drive, a swing now and then, and when the ball has stuck.
 const AO = {
   THINK: 0.22, LOOK: [0.35, 0.6],      // s between reads; s it looks from a triple threat before doing anything
   ROOM: [3.5, 5, 6.5],                 // ft it wants from the defender to take a jumper: inside 12 ft, mid-range, from three
@@ -1789,7 +1796,8 @@ const AO = {
   CROSS: 2, DRIVE_T: 2.2,              // crossovers on one drive; s a drive gets before it backs out
   POST_K: 0.45, POST_T: 1.6,           // how readily a bigger body posts up; s it backs down before it turns
 };
-function aoFresh() { return { act: null, t: 0, think: 0, side: 1, err: 0, lean: null, rel: 0, cross: 0, fakes: 0, sx: 0, sy: 0, fin: null, look: AO.LOOK[0], why: null }; }
+// own: s this player has had the ball; caught: it came to them by a pass (see Passing and teammates)
+function aoFresh() { return { act: null, t: 0, think: 0, side: 1, err: 0, lean: null, rel: 0, cross: 0, fakes: 0, sx: 0, sy: 0, fin: null, look: AO.LOOK[0], why: null, own: 0, caught: false }; }
 // A uniform 0 to 1 from the game's bell curve (the logistic fit to its distribution): the only draws are its.
 const pick = () => 1/(1 + Math.exp(-1.702*gauss()));
 function aiLeadInput() {
@@ -1798,6 +1806,47 @@ function aiLeadInput() {
   const go = (dx, dy) => { const l = Math.hypot(dx, dy); if (l < 1e-6) return; dx /= l; dy /= l; i.r = dx > 0.38; i.l = dx < -0.38; i.d = dy > 0.38; i.u = dy < -0.38; };
   const toward = (x, y) => go(x - P.x, y - P.y);
   const hand = (fw, lat) => { i.x = P.x + f.u.x*fw + f.r.x*lat; i.y = P.y + f.u.y*fw + f.r.y*lat; };   // the cursor, in the rim's frame
+  // the ball on the dribble, on side s (in the rim's frame) and kept off the defender: within a few feet of them it is
+  // carried on the far side of the body from them, as a person would, so a reach finds an arm or the body first
+  const keep = s => {
+    const dx = P.x - D.x, dy = P.y - D.y, dl = Math.hypot(dx, dy);
+    if (!params.defOn || dl > 7 || dl < 1e-6) return hand(1.2, s*2.6);
+    const ex = dx/dl, ey = dy/dl, k = (-ey*f.r.x + ex*f.r.y) >= 0 ? 1 : -1, nx = -ey*k, ny = ex*k;   // n: across the line, on the rim frame's right
+    i.x = P.x + ex*1.0 + nx*s*2.6; i.y = P.y + ey*1.0 + ny*s*2.6;
+  };
+  // where the teammate will be when a pass gets there, let go w s from now
+  const lead = (w = 0) => {
+    const k = w + Math.hypot(T.x - P.x, T.y - P.y)/C.CHEST_V, m = g.mate, x = T.x + T.vx*k, y = T.y + T.vy*k;
+    if (!isHuman(T) && Math.hypot(x - T.x, y - T.y) > Math.hypot(m.tx - T.x, m.ty - T.y)) return { x: m.tx, y: m.ty };   // no further than where they are going
+    return { x: clamp(x, FLOOR.x0, FLOOR.x1), y: clamp(y, FLOOR.y0, FLOOR.y1) };
+  };
+  // a tap: a chest pass. Through the wind-up the ball stays where it was, away from the defender; the eyes go to the
+  // teammate as it is let go
+  const guard = () => {
+    if (hold.state === "none") return keep(drib.side);
+    const dx = P.x - D.x, dy = P.y - D.y, dl = Math.hypot(dx, dy);
+    if (params.defOn && dl > 1e-6) { i.x = P.x + dx/dl*2; i.y = P.y + dy/dl*2; }
+  };
+  // Will a pass let go w s from now get there? From where the ball is to where the teammate will be, clear of every
+  // defender's body and hand by a little more than the reach they would take it from, where each will be (carried on
+  // as they are going) when the ball gets past them, on the part of the way before the teammate's hands get to it: a
+  // pass past an arm that is up is a pass that gets tipped.
+  const through = (w = 0) => {
+    const to = lead(w), b = hold.state === "none" ? dribbleBallPos() : heldBallPos(), ax = to.x - b.x, ay = to.y - b.y, al = ax*ax + ay*ay || 1, len = Math.sqrt(al);
+    const end = 1 - RULES.CATCH_R*T.len/len;
+    const clear = (x, y, room) => { const t = ((x - b.x)*ax + (y - b.y)*ay)/al; return t > end || Math.hypot(b.x + ax*clamp(t, 0, 1) - x, b.y + ay*clamp(t, 0, 1) - y) > room; };
+    // where they will be as it goes by, carried on as they are going; and whoever guards the teammate, where they are
+    // now and where they will be if they stay with them, as they will
+    const off = (d, x, y, room) => {
+      const k = Math.min(0.6, w + clamp(((x - b.x)*ax + (y - b.y)*ay)/al, 0, 1)*len/C.CHEST_V);
+      return clear(x + d.vx*k, y + d.vy*k, room) && (d !== R || (clear(x, y, room) && clear(x + to.x - T.x, y + to.y - T.y, room)));
+    };
+    // and never past the face of a defender up close: the line from them to the ball moves too fast to trust
+    const dx = D.x - P.x, dy = D.y - P.y, dl = Math.hypot(dx, dy);
+    if (params.defOn && dl < 6 && (dx*ax + dy*ay)/(dl*len || 1) > Math.cos(0.5)) return false;
+    return defenders().every(d => off(d, d.x, d.y, RULES.CATCH_R*d.len*C.PICK_K + 0.6) && (d.hx === undefined || off(d, d.hx, d.hy, C.STEAL_R + 0.5)));
+  };
+  const pass = why => { Object.assign(a, { act: "pass", why, t: 0 }); guard(); i.pass = true; return i; };
   const shoot = (why, lean = null) => {                                // up, aimed at the rim, leaning as asked while the legs load
     if (shot.cooldown > 0 || P.land > 0 || P.jumpT >= 0) return i;   // not yet: still coming down, or just caught it
     Object.assign(a, { act: "shoot", lean, why, err: Math.round(gauss()*params.aiMs) });
@@ -1831,8 +1880,12 @@ function aiLeadInput() {
   }
   if (!ballFree() || shot.state !== "idle" || P.up >= 0) return i;
   if (fl.on && fl.phase === "ft") { a.t += TICK; return a.t > 0.8 ? shoot("free throw") : i; }
+  if (a.act === "pass") {                                              // winding up
+    if (g.pass) { if (g.pass.t + TICK >= C.WIND - 1e-9) { const to = lead(); i.x = to.x; i.y = to.y; } else guard(); return i; }
+    a.act = null;
+  }
   if (a.act === "fake" || a.act === "shoot") { a.act = "held"; a.t = 0; a.think = 0.12; }   // came back down from a fake
-  a.t += TICK; a.think -= TICK;
+  a.t += TICK; a.think -= TICK; a.own += TICK;
   const think = a.think <= 0; if (think) a.think = AO.THINK;
   if (a.act === "fake" && hold.state === "pivot") a.act = "held";
   const def = params.defOn, dd = def ? Math.hypot(D.x - P.x, D.y - P.y) : 99;
@@ -1847,7 +1900,30 @@ function aiLeadInput() {
   const inRange = f.dist <= (three ? AO.RANGE : 22) && f.dist >= 8;
   const inFront = def && along > -0.3 && along < 9 && Math.abs(lat) < 3.2;
   const urgent = clock < AO.CLOCK;
-  // The held ball: from a triple threat, read and go; with the dribble dead, fake once and shoot.
+  // Two against two, the teammate first. It gives the ball up to whoever calls for it with the way clear; when the
+  // teammate's defender comes to help, to the open teammate (a kick-out, or a dump-off); to a cut that has beaten its
+  // defender; now and then to a teammate open for a shot when it has nothing itself, or when it has held the ball a
+  // while; and with its dribble dead.
+  if (params.mateOn && canPass() && !urgent && !(fl.on && fl.phase === "ft")) {
+    const fT = frame(T), mOpen = Math.hypot(R.x - T.x, R.y - T.y);
+    const helped = Math.hypot(R.x - P.x, R.y - P.y) < 7 && mOpen > 7;  // their man has come to the ball
+    // a cutter who has their defender behind them, further from the ball than they are
+    const cutter = g.mate.cut > 0 && g.mate.leg === 2 && fT.dist < 13 && Math.hypot(R.x - P.x, R.y - P.y) > Math.hypot(T.x - P.x, T.y - P.y) + 1;
+    const steps = hold.state === "steps";
+    if (through(C.WIND)) {
+      if (g.call > 0 && isHuman(T) && !steps) return pass("called for it");
+      if (helped && !(f.dist <= 6 && !inFront)) return pass(f.dist < 14 ? "kick-out" : "help came");
+      if (cutter) return pass("to the cutter");
+      const cutOff = a.act === "drive" && inFront && along > 0.8 && dd < 5 && f.dist < 16;   // a drive that has been stopped
+      if (!steps && think && cutOff && pick() < 0.5) return pass("cut off");
+      const looked = hold.state === "pivot" && hold.live && a.act === "held" && a.t >= a.look;   // a look from the triple threat
+      if (!steps && think && (a.own > 1.2 || looked) && (mOpen >= 4 || fT.dist >= 18) && fT.dist <= 25 && !(open && inRange) && pick() < (looked ? 0.35 : 0.2)) return pass("swing");
+      if (!steps && think && a.own > 4 && clock > 4 && pick() < 0.4) return pass("moving it");
+      if (hold.state === "pivot" && !hold.live && a.t > 0.25 && mOpen > 4) return pass("dead dribble");
+    }
+  }
+  // The held ball: from a triple threat, read and go; with the dribble dead, fake once and shoot. Off a catch it is
+  // quicker: a shot if it is open, or by a defender running out at it.
   if (hold.state === "pivot") {
     if (def) { i.x = P.x + (P.x - D.x)/(dd || 1)*2; i.y = P.y + (P.y - D.y)/(dd || 1)*2; }   // the ball turned away from the defender
     const clear = !(inFront && along > 0 && dd < 3) || !hold.live;
@@ -1856,14 +1932,18 @@ function aiLeadInput() {
       i.gather = true; Object.assign(a, { act: "size", t: 0, sx: HOOP.x + (P.x >= HOOP.x ? 6 : -6), sy: HOOP.y + 8 }); return i;
     }
     if (hold.live) {
-      if (a.act !== "held") Object.assign(a, { act: "held", t: 0, look: AO.LOOK[0] + (AO.LOOK[1] - AO.LOOK[0])*pick() });
+      if (a.act !== "held") Object.assign(a, { act: "held", t: 0, look: a.caught ? 0.12 : AO.LOOK[0] + (AO.LOOK[1] - AO.LOOK[0])*pick() });
       if (urgent && f.dist < 30) return shoot("clock");
-      if (dAir && a.t > 0.05) { i.gather = true; Object.assign(a, { act: "drive", t: 0, side: away, cross: 0, fin: null }); return i; }   // they bit: go by
+      if (dAir && a.t > 0.05) { i.gather = true; Object.assign(a, { act: "drive", t: 0, side: away, cross: 0, fin: null }); keep(away); return i; }   // they bit: go by
       if (a.t < a.look || !think) return i;
-      if (open && inRange && pick() < 0.7) return shoot("open, held");
+      if (open && inRange && pick() < (a.caught ? 0.85 : 0.7)) return shoot(a.caught ? "catch and shoot" : "open, held");
+      if (a.caught && def && closing > 4 && dd < 10 && pick() < 0.8) {   // a closeout coming hard: by it
+        a.caught = false; i.gather = true; Object.assign(a, { act: "drive", t: 0, side: away, cross: 0, fin: null, why: "closeout" }); keep(away); return i;
+      }
+      a.caught = false;
       if (def && dd < C.BITE_R + 0.4 && !dAir && a.fakes < 1 && f.dist >= 9 && f.dist < AO.RANGE && pick() < 0.4) return fake();
-      i.gather = true;                                                 // the ball on the floor: what next is decided as it goes
-      return choose(), i;
+      i.gather = true;                                                 // the ball on the floor, to the side it is going
+      choose(); if (a.act === "drive") keep(a.side); else keep(away); return i;
     }
     if (a.t < 0.25) return i;
     if (def && dd < 3 && !dAir && a.fakes < 1 && f.dist >= 9 && pick() < 0.6) return fake();
@@ -1872,6 +1952,7 @@ function aiLeadInput() {
   function fake() { a.fakes++; Object.assign(a, { act: "fake", lean: null, rel: 70 + 40*pick() }); i.x = HOOP.x; i.y = HOOP.y; i.shot = true; return i; }
   // Gather steps: the first at the rim, the second round whoever is in the way (a euro), then up.
   if (hold.state === "steps") {
+    if (a.caught && f.dist > 12) return i;                            // caught on the move, out of range: a jump stop, then read
     let dir = f.u;
     if (hold.step === 2 && a.fin === "euro") { const k = Math.cos(0.8), s = Math.sin(0.8)*a.side; dir = { x: f.u.x*k + f.r.x*s, y: f.u.y*k + f.r.y*s }; }
     hand(0.5, a.side*1.5);
@@ -1886,7 +1967,7 @@ function aiLeadInput() {
   }
   if (!a.act || a.act === "held") choose();
   if (dAir && (a.act === "size" || a.act === "back")) Object.assign(a, { act: "drive", t: 0, side: away, cross: 0, fin: null });   // in the air: go by
-  hand(1.2, away*2.6);                                                 // the ball on the outside hand
+  keep(away);                                                          // the ball on the outside hand, away from the defender
   switch (a.act) {
     case "size": {                                                     // to a spot, then decide again
       toward(a.sx, a.sy);
@@ -1909,9 +1990,11 @@ function aiLeadInput() {
       break;
     }
     case "drive": {
-      hand(1.2, a.side*2.6);
+      keep(a.side);
       // the shot blocker, where there is one: between the handler and the rim, near it
-      const big = params.rimOn && R.rim && Math.hypot(R.x - HOOP.x, R.y - HOOP.y) < 8 && Math.hypot(R.x - P.x, R.y - P.y) < f.dist;
+      const big = params.rimOn && (R.rim || params.mateOn) && Math.hypot(R.x - HOOP.x, R.y - HOOP.y) < 8 && Math.hypot(R.x - P.x, R.y - P.y) < f.dist;
+      // two against two, the help waiting at the rim: the ball to the one they left
+      if (big && !R.rim && f.dist <= 15 && canPass() && through(C.WIND) && pick() < 0.7) return pass(f.dist <= 8 ? "dump-off" : "help came");
       if (inFront && along > 0.8) toward(D.x + f.r.x*a.side*2.6 + f.u.x*0.8, D.y + f.r.y*a.side*2.6 + f.u.y*0.8);   // at their shoulder
       else toward(HOOP.x + f.r.x*a.side*1.2, HOOP.y + f.r.y*a.side*1.2);
       const blocked = (inFront && along > 0.8 && dd < 5) || big;
@@ -1919,6 +2002,7 @@ function aiLeadInput() {
         if (f.dist <= 7 && !(inFront && along > 0.8 && dd < 2.5)) return shoot("at the rim");   // a layup, or a dunk
         if (f.dist <= 9 && Math.hypot(P.vx, P.vy) > params.layupSpeed*P.speedK - 0.5) { i.u = i.d = i.l = i.r = false; break; }   // under control first
         if (blocked && f.dist <= 12.5 && f.dist >= 8) {
+          if (!a.fin && params.mateOn && canPass() && through(C.WIND) && pick() < 0.5) return pass("kick-out");   // two against two: out, rather than over them
           if (!a.fin) a.fin = Math.hypot(P.vx, P.vy) >= C.GATHER_SPEED + 1 && f.dist >= 9.5 && pick() < 0.4 ? "euro" : "floater";
           if (a.fin === "floater") return shoot("floater");
           if (a.fin === "euro" && f.dist <= 11) { a.side = inFront ? -Math.sign(lat) || a.side : a.side; i.gather = true; return i; }
@@ -1964,7 +2048,7 @@ function aiLeadInput() {
     else if (def && r >= 0.4 && r < 0.4 + post) {
       const sx = HOOP.x + (P.x >= HOOP.x ? 1 : -1)*8, sy = HOOP.y + 8.5;
       Object.assign(a, { act: "post", sx, sy });
-    } else if (r < 0.9 || !def) Object.assign(a, { act: "drive", side: pick() < 0.7 ? away : -away });
+    } else if (r < (params.mateOn ? 0.62 : 0.9) || !def) Object.assign(a, { act: "drive", side: pick() < 0.7 ? away : -away });   // two against two, more often a look first
     else {
       const ang = Math.atan2(P.x - HOOP.x, P.y - HOOP.y) + (pick() - 0.5)*1.4, d = 19 + 4*pick();
       Object.assign(a, { act: "size", sx: clamp(HOOP.x + Math.sin(clamp(ang, -1.3, 1.3))*d, 3, 47), sy: HOOP.y + Math.cos(clamp(ang, -1.3, 1.3))*d });
@@ -2083,7 +2167,7 @@ function looseTick() {
     if (best.body === T) { swapBodies(P, T); swapBodies(D, R); seen.length = 0; g.trailT.length = 0; }
     const pass = fl.looseFrom === "pass";
     fl.loose = false; if (!pass) fl.clock = RULES.SHOT_CLOCK; g.ball = null; shot.cooldown = 0.25; R.mode = null; D.mode = null;
-    Object.assign(g.ai, { t: 0, act: null, at: 0, err: 0 });
+    Object.assign(g.ao, aoFresh()); g.aiPrev = { shot: false, gather: false, pass: false };
     tripleThreat();                                                    // caught, not dribbled: the dribble is still there
     fl.lane = 0;                                                       // a new count, with the ball back
     drib.lastMove = pass ? "Recovered" : "Offensive rebound";
@@ -2119,7 +2203,7 @@ function place(p, d, r, t = { x: 41, y: 23 }, rFixed = false) {
   Object.assign(hold, { state: "none", fakeT: 0, prints: [], live: false });
   Object.assign(drib, { phase: 0, side: 1, from: { x: 0.9, y: 0 }, to: { x: 0.9, y: 0 }, len: 0.9, hold: 0, crossing: false });
   g.ball = null; g.meterFlash = null; seen.length = 0; g.carry = null; g.flow.lane = 0;
-  g.pass = null; g.call = 0; Object.assign(g.ai, { t: 0, act: null, at: 0, err: 0 }); Object.assign(g.mate, { cut: 0, cd: 0 }); g.trailT.length = 0;
+  g.pass = null; g.call = 0; Object.assign(g.mate, { cut: 0, cd: 0, move: MATE_MOVE[0], spot: 0, tx: T.x, ty: T.y, sag: 0 }); g.trailT.length = 0;
   g.aiPrev = { shot: false, gather: false, pass: false }; Object.assign(g.ao, aoFresh());
 }
 function checkBall() {
@@ -2214,9 +2298,9 @@ function releaseNow() { if (shot.state !== "shooting") return; if (shot.t >= C.L
 // person plays their own body wherever the ball is, and the AI plays the rest.
 function step(input) {
   const fl = g.flow, live = !fl.on || fl.phase === "live", ft = fl.on && fl.phase === "ft";
-  const two = Array.isArray(input), ins = two ? input : [input, null], side = P.side || 0, mine = ins[side];
+  const two = Array.isArray(input), ins = two ? input : watching() ? [null, null] : [input, null], side = P.side || 0, mine = ins[side];
   // the ball handler: a person, or their AI teammate when it has the ball
-  const human = isHuman(P), off = human ? mine : P.main && !params.mateOn ? aiLeadInput() : aiHandlerInput();
+  const human = isHuman(P), off = human ? mine : aiLeadInput();
   keys.u = live && !!off.u; keys.d = live && !!off.d; keys.l = live && !!off.l; keys.r = live && !!off.r; keys.post = live && !!off.post;   // nobody moves at the line or on a dead ball
   mouse.x = off.x; mouse.y = off.y;
   const was = human ? g.prev[side] : g.aiPrev, now = { shot: !!off.shot, gather: !!off.gather, pass: !!off.pass };
@@ -2296,10 +2380,12 @@ function resetStats() { if (g.theirStats) Object.assign(g.theirStats, { fga: 0, 
 // Every export binds the game it was given before running.
 // Playing both ends alone, on or off: a new game either way, if the rules are on.
 function setBothEnds(on) { params.bothEnds = !!on; fitBodies(); if (g.flow.on) newGame(); }
+// Watching: the AI plays every body, yours too (offline only). A new game, if the rules are on.
+function setWatch(on) { params.watch = !!on; fitBodies(); if (g.flow.on) newGame(); }
 const on = fn => (game, ...args) => { use(game); return fn(...args); };
 return {
   C, HOOP, TICK, RULES, FADE_NAME, clamp, frame, footSpot, pathPoint, create,
-  step: on(step), preview: on(preview), setDefender: on(setDefender), setMates: on(setMates), setBothEnds: on(setBothEnds), setFrame: on(setFrame), resetStats: on(resetStats), setRules: on(setRules), newGame: on(newGame),
+  step: on(step), preview: on(preview), setDefender: on(setDefender), setMates: on(setMates), setBothEnds: on(setBothEnds), setWatch: on(setWatch), setFrame: on(setFrame), resetStats: on(resetStats), setRules: on(setRules), newGame: on(newGame),
   digest: on(digest), snapshot: on(snapshot), load: on(load), lastOdds: on(lastOdds), releaseOdds: on(releaseOdds), setReleaseHook,
   // read-only helpers for drawing and readouts
   shotContext: on(shotContext), handPositions: on(handPositions), bodyFrame: on(bodyFrame), shoulder: on(shoulder), stepFoot: on(stepFoot),
