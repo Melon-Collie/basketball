@@ -62,6 +62,14 @@ const C = {
   DROP_LEN: 2.4, DROP_AROUND: 1.25, // a drop step: ft a step, and how far (radians) off the line to the defender the first one has to be to go round them
   ARM: 2.6, SHOULDER: 0.75,       // hands: reach from each shoulder, for the anchor (a body's own is arm, from wingspan)
   DEF_SPEED: 14, DEF_ACC: 60, STEAL_R: 0.55,                               // a player on defense: top speed, acceleration, and how close a hand must get to the ball
+  // Facing, on defense (see Facing): the body turns at FACE_TURN rad/s. Within FREE_A of the way it faces it moves at
+  // full speed, forward or sliding; straight back it has BACK_K of it. The hand reaches no further round than REACH_A
+  // from straight ahead. Set, it braces fully with its chest or back within SQUARE_A of square to whoever it meets,
+  // falling to SIDE_K of that side-on. The AI turns and runs once where it is going is RUN_TURN ft away and behind it.
+  FACE_TURN: 10, FREE_A: 1.92, BACK_K: 0.8, REACH_A: 2.0, SIDE_K: 0.45, SQUARE_A: 0.7, RUN_TURN: 5,
+  // Space off the ball (see Screens and boxing out): a screen or a box-out is a stance WIDE times as wide; boxing out
+  // you shuffle at BOX_SPEED of your speed. SCREEN_ROOM: ft past touching that the AI goes round a screener by.
+  WIDE: 1.15, BOX_SPEED: 0.45, SCREEN_ROOM: 0.6,
   // The post stance (Space, held, on the dribble): back to the defender, at most POST_SPEED ft/s, the ball bounced
   // POST_TOP ft high and at most POST_REACH ft out, on the far side. The body turns at TURN rad/s, into it and out.
   POST_SPEED: 5.5, POST_TOP: 2.2, POST_REACH: 1.4, TURN: 9,
@@ -122,8 +130,11 @@ const RULES = {
 // fr: the body's frame (see Bodies); len, stand and the rest are worked out from it.
 // side, main: whose body it is (see Who is who): side 0 or 1, and the side's own player or its AI teammate.
 function makeDef(x, y, side, main) { return { x, y, vx: 0, vy: 0, hand: 0, h: 0, jumpT: -1, jumpAt: null, land: 0, len: 1, stand: C.D_STAND, plan: null, effort: 1, aimOff: 0,
-                                             shade: 0, threat: 0, mode: null, upX: 25, upY: 13, upDist: 8, side, main }; }
-function makeOff(x, y, side, main) { return { x, y, vx: 0, vy: 0, h: 0, jumpT: -1, land: 0, up: -1, v0x: 0, v0y: 0, lift: 1, side, main }; }
+                                             shade: 0, threat: 0, mode: null, upX: 25, upY: 13, upDist: 8, side, main, ...STANCE() }; }
+function makeOff(x, y, side, main) { return { x, y, vx: 0, vy: 0, h: 0, jumpT: -1, land: 0, up: -1, v0x: 0, v0y: 0, lift: 1, side, main, ...STANCE() }; }
+// facing and stance, on every body from the start (a copy of the game keeps its keys in the same order): fa, the way it
+// faces, or null for none of its own (see Facing); a screen or a box-out, and how long it has been set; going round a screen
+function STANCE() { return { fa: null, wide: false, boxing: false, screen: false, screenT: 0, scrT: 0, way: 0 }; }
 function create(opts = {}) {
   const game = {
     tick: 0,                                                 // steps taken
@@ -1077,9 +1088,49 @@ function perceived(lag) {
 // reaction lag: quicker defenders read sooner, better handlers are harder to read
 const defLag = () => clamp(params.readMs/1000, 0.12, 0.4);
 
+// ---------- Facing ----------
+// A defender faces one way (fa, radians), and turns at FACE_TURN rad/s, not in the air. The way it faces decides how
+// fast it can go (forward and sliding at full speed, backpedalling slower), where its hand can reach (in front), and
+// how solid it is when set (square to whoever it meets). A person faces their cursor, or the ball while holding Shift;
+// boxing out, away from who they are boxing. The AI watches the handler or the ball, and turns and runs when it has to.
+const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+const angTo = (b, x, y) => Math.atan2(y - b.y, x - b.x);
+function faceTick(b, want, dt) {
+  if (want === null || want === undefined || Number.isNaN(want)) return;
+  if (b.fa === null) { b.fa = want; return; }                          // a fresh start: already facing it
+  if (b.jumpT >= 0) return;                                            // no turning in the air
+  const st = C.FACE_TURN*dt;
+  b.fa = angDiff(b.fa + clamp(angDiff(want, b.fa), -st, st), 0);
+}
+// how much of its top speed a body has going (vx, vy), for the way it faces
+function facingK(b, vx, vy) {
+  if (b.fa === null || (Math.abs(vx) < 1e-9 && Math.abs(vy) < 1e-9)) return 1;
+  const th = Math.abs(angDiff(Math.atan2(vy, vx), b.fa));
+  return th <= C.FREE_A ? 1 : 1 - (1 - C.BACK_K)*(th - C.FREE_A)/(Math.PI - C.FREE_A);
+}
+// how square a body is to a meeting along (nx, ny): 1 with its chest or back to it, SIDE_K side-on
+// (within SQUARE_A of chest-on or back-on is square)
+function squareTo(b, nx, ny) {
+  if (b.fa === null) return 1;
+  const fromSide = Math.abs(Math.abs(angDiff(b.fa, Math.atan2(ny, nx))) - Math.PI/2);   // 0 side-on .. π/2 square
+  return fromSide >= Math.PI/2 - C.SQUARE_A ? 1 : C.SIDE_K + (1 - C.SIDE_K)*fromSide/(Math.PI/2 - C.SQUARE_A);
+}
+// where the ball is: in the handler's hands, or in the air
+const ballSpot = () => g.ball && g.ball.path ? pathAt(g.ball, g.ball.t) : P;
+// The AI's facing: what it watches, with its hips opened just enough that where it is going stays inside FREE_A, so it
+// slides at full speed rather than backpedalling; and once where it is going is RUN_TURN ft away and well behind what
+// it watches, it turns and runs. boxing: its back to that body instead.
+function aiFace(d, tx, ty, watch, dt, boxing = null) {
+  if (boxing) return faceTick(d, angTo(boxing, d.x, d.y), dt);
+  const look = angTo(d, watch.x, watch.y), go = angTo(d, tx, ty), far = Math.hypot(tx - d.x, ty - d.y), off = angDiff(go, look);
+  if (far > C.RUN_TURN && Math.abs(off) > 2.0) return faceTick(d, go, dt);
+  const open = C.FREE_A - 0.05;
+  faceTick(d, far > 0.3 && Math.abs(off) > open ? go - Math.sign(off)*open : look, dt);
+}
+
 function stepToward(def, tx, ty, maxS, acc, dt) {
   const dx = tx - def.x, dy = ty - def.y, dd = Math.hypot(dx, dy);
-  const want = Math.min(maxS*def.speedK, dd*4);   // maxS and acc are for the anchor (the rim protector's, for a big): the body scales them
+  const want = Math.min(maxS*def.speedK*facingK(def, dx, dy), dd*4);   // maxS and acc are for the anchor (the rim protector's, for a big): the body scales them; backpedalling is slower
   const wx = dd ? dx/dd*want : 0, wy = dd ? dy/dd*want : 0;
   def.wx = wx; def.wy = wy;                                           // where it wants to go, for contact
   const ex = wx - def.vx, ey = wy - def.vy, el = Math.hypot(ex, ey), st = acc*def.accK*dt;
@@ -1107,7 +1158,7 @@ function moveDef(def, dt) {
 // restricted area is a charge, and anyone else costs the shot by how hard they were hit; on the glass, coming down
 // on someone's back is over the back.
 const massOf = b => b.m || C.MASS;
-const bodyR = b => b.r || (b.rim ? C.BODY.R : C.BODY.P);
+const bodyR = b => (b.r || (b.rim ? C.BODY.R : C.BODY.P))*(b.wide ? C.WIDE : 1);   // a screen or a box-out is a wider stance
 const airborne = b => b === P ? (P.up >= 0 && P.up*1000 >= C.LOAD) || P.jumpT >= 0 : b.jumpT >= 0;
 const plantedness = (b, v) => airborne(b) ? 0 : clamp(1 - Math.hypot(v.x, v.y)/C.BRACE_V, 0, 1);
 // v0: each body's velocity as the tick began
@@ -1126,7 +1177,7 @@ function meet(A, B, dt, v0) {
   const u0A = along(a0), u0B = along(b0), wA = A.vx*nx + A.vy*ny, wB = B.vx*nx + B.vy*ny;   // as the tick began; as moved this tick
   const dA = A.wx === undefined ? wA : A.wx*nx + A.wy*ny, dB = B.wx === undefined ? wB : B.wx*nx + B.wy*ny;   // where each wants to go
   const pA = plantedness(A, a0), pB = plantedness(B, b0);
-  const mA = massOf(A), mB = massOf(B), MA = mA*(1 + (C.BRACE - 1)*pA), MB = mB*(1 + (C.BRACE - 1)*pB);
+  const mA = massOf(A), mB = massOf(B), MA = mA*(1 + (C.BRACE - 1)*pA*squareTo(A, nx, ny)), MB = mB*(1 + (C.BRACE - 1)*pB*squareTo(B, nx, ny));   // set and square is solid; side-on, less
   // impact
   const closing = u0A > u0B;
   const u = closing ? (MA*u0A + MB*u0B)/(MA + MB) : (mA*u0A + mB*u0B)/(mA + mB);
@@ -1213,6 +1264,8 @@ function update(dt) {
   { const hx = P.x - HOOP.x, hy = P.y - HOOP.y, hd = Math.hypot(hx, hy);
     if (hd < C.KEEP_OUT) { P.x = HOOP.x + hx/(hd || 1)*C.KEEP_OUT; P.y = HOOP.y + (hd ? hy/hd : 1)*C.KEEP_OUT; } }
 
+  P.screen = false; P.wide = false; P.fa = null;                 // with the ball, Space is the post (see The post stance)
+  if (!isHuman(T) || !params.mateOn || still) { T.screen = false; T.wide = false; T.screenT = 0; T.fa = null; }
   if (params.mateOn && !still) {                                       // the teammate, off the ball
     if (isHuman(T)) moveOff(T, g.offIn, dt); else mateAI(dt, sawLoose);
   }
@@ -1260,9 +1313,9 @@ function update(dt) {
   if (params.defOn && !still && isHuman(D)) playerDefender(D, dt);
   else if (params.defOn && !still) {
     const f = frame(P);
-    let tx, ty, maxS, acc;
+    let tx, ty, maxS, acc, boxing = null;
     if (sawLoose) { const c = readLanding(); tx = c.x; ty = c.y; maxS = C.CLOSE_SPEED; acc = C.CLOSE_ACC; }   // go and get it
-    else if (fl.on && (loose || (perceived(react) || {}).gone)) { const c = boxOut(); tx = c.x; ty = c.y; maxS = C.CLOSE_SPEED; acc = C.CLOSE_ACC; }
+    else if (fl.on && (loose || (perceived(react) || {}).gone)) { const c = boxOut(); tx = c.x; ty = c.y; maxS = C.CLOSE_SPEED; acc = C.CLOSE_ACC; boxing = P; }
     else if (reacted) { tx = P.x + f.u.x*1.8; ty = P.y + f.u.y*1.8; maxS = C.CLOSE_SPEED; acc = C.CLOSE_ACC; }
     else if ((perceived(defLag()) || {}).post) {
       // posted up: get behind them, between them and the rim, into their back, and hold. Touching them it feels where
@@ -1287,6 +1340,9 @@ function update(dt) {
     }
     const lane = laneRead(D);
     if (lane && !sawLoose) { tx = lane.x; ty = lane.y; maxS = C.CLOSE_SPEED; acc = C.CLOSE_ACC; }
+    D.wide = false; D.boxing = false;
+    ({ x: tx, y: ty } = aroundScreen(D, tx, ty, dt));
+    aiFace(D, tx, ty, ballFree() || hold.state !== "none" ? perceived(defLag()) || P : ballSpot(), dt, boxing);   // the handler as it saw them a reaction time ago
     if (D.jumpT < 0) stepToward(D, tx, ty, maxS, acc, dt);
     moveDef(D, dt);
     D.hand = clamp(D.hand + clamp((loose ? 0 : reacted ? 1 : D.threat*0.8) - D.hand, -dt/0.15, dt/0.15), 0, 1);
@@ -1321,6 +1377,8 @@ function update(dt) {
     }
     if (sawLoose) { const c = readLanding(); tx = c.x; ty = c.y; maxS = 12; }
     else if (loose) { tx = R.x; ty = R.y; }
+    R.wide = false; R.boxing = false;
+    aiFace(R, tx, ty, ballSpot(), dt);
     if (R.jumpT < 0) stepToward(R, tx, ty, maxS, 40, dt);
     moveDef(R, dt);
     const handUp = shooting && !isFin(shot.kind) && shot.t >= (shot.kind === "floater" ? params.react*0.6 : params.react) && Math.hypot(R.x - P.x, R.y - P.y) < 8;
@@ -1383,6 +1441,10 @@ function tickBall(dt) {
 //   the handler's off arm, or their body     a reach-in foul, if the hand was moving into them. A hand that was
 //                                            already there, which the handler ran into, is no foul
 function setHand(d, x, y, dt) {
+  if (d.fa !== null) {                                                 // only in front: no further round than REACH_A
+    const dx = x - d.x, dy = y - d.y, dl = Math.hypot(dx, dy), off = angDiff(Math.atan2(dy, dx), d.fa);
+    if (dl > 0.3 && Math.abs(off) > C.REACH_A) { const a = d.fa + Math.sign(off)*C.REACH_A; x = d.x + Math.cos(a)*dl; y = d.y + Math.sin(a)*dl; }
+  }
   const was = d.hx === undefined ? { x, y } : { x: d.hx, y: d.hy };
   d.hx = x; d.hy = y; d.hvx = (x - was.x)/dt; d.hvy = (y - was.y)/dt;
 }
@@ -1460,11 +1522,20 @@ function foulCall(why, next) {
 // WASD moves, the cursor is the hand, the mouse button jumps. Pointing the cursor at the ball handler is a hand up, which is
 // what a contest reads. How far the cursor is from the body is how far the arm reaches: close in it goes nearly
 // straight up, further away it reaches out, and lower. With the cursor on their own body the hand is down.
+// The body faces the cursor, or the ball while Shift is held (see Facing). Space once a shot is up is a box-out: wide,
+// back to the nearest player on offense, shuffling at BOX_SPEED (see Screens and boxing out).
 function playerDefender(D, dt) {
   const i = g.defIn;
+  const up = shot.state === "flight" || g.flow.loose;
+  const foe = [P, ...(params.mateOn ? [T] : [])].reduce((a, b) => Math.hypot(b.x - D.x, b.y - D.y) < Math.hypot(a.x - D.x, a.y - D.y) ? b : a);
+  const box = !!i.post && up;
+  D.wide = box; D.boxing = box;
+  if (box) faceTick(D, angTo(foe, D.x, D.y), dt);
+  else if (i.face) { const b = ballSpot(); faceTick(D, angTo(D, b.x, b.y), dt); }
+  else if (Math.hypot(i.x - D.x, i.y - D.y) > 0.6) faceTick(D, angTo(D, i.x, i.y), dt);
   if (D.jumpT < 0) {                                                   // no steering in the air
     const ax = (i.r ? 1 : 0) - (i.l ? 1 : 0), ay = (i.d ? 1 : 0) - (i.u ? 1 : 0), al = Math.hypot(ax, ay) || 1;
-    const top = C.DEF_SPEED*D.speedK, ex = ax/al*top - D.vx, ey = ay/al*top - D.vy, el = Math.hypot(ex, ey), st = C.DEF_ACC*D.accK*dt;
+    const top = C.DEF_SPEED*D.speedK*facingK(D, ax, ay)*(box ? C.BOX_SPEED : 1), ex = ax/al*top - D.vx, ey = ay/al*top - D.vy, el = Math.hypot(ex, ey), st = C.DEF_ACC*D.accK*dt;
     D.wx = ax/al*top; D.wy = ay/al*top;
     if (el <= st) { D.vx += ex; D.vy += ey; } else { D.vx += ex/el*st; D.vy += ey/el*st; }
   }
@@ -1668,10 +1739,18 @@ function offJump(b, dt) {
 }
 const keepOffRim = b => { const hx = b.x - HOOP.x, hy = b.y - HOOP.y, hd = Math.hypot(hx, hy); if (hd < C.KEEP_OUT) { b.x = HOOP.x + hx/(hd || 1)*C.KEEP_OUT; b.y = HOOP.y + (hd ? hy/hd : 1)*C.KEEP_OUT; } };
 // A person off the ball: WASD moves them at the speed without the ball, as the handler moves.
+// Space off the ball is a screen (see Screens and boxing out): planted, wide, facing the cursor, and going nowhere
+// until it is let go.
 function moveOff(b, i, dt) {
+  const screen = !!i.post && b.jumpT < 0 && b.land <= 0;
+  b.screenT = screen ? (b.screen ? b.screenT + dt : 0) : 0;
+  b.screen = screen; b.wide = screen;
+  if (screen) { if (Math.hypot(i.x - b.x, i.y - b.y) > 0.6) faceTick(b, angTo(b, i.x, i.y), dt); }
+  else b.fa = null;
   if (b.jumpT >= 0) { b.vx *= Math.exp(-dt*3); b.vy *= Math.exp(-dt*3); b.wx = undefined; b.wy = undefined; }
   else {
     let ax = (i.r ? 1 : 0) - (i.l ? 1 : 0), ay = (i.d ? 1 : 0) - (i.u ? 1 : 0); const al = Math.hypot(ax, ay); if (al) { ax /= al; ay /= al; }
+    if (screen) { ax = 0; ay = 0; }
     const top = C.PSPEED*b.speedK, sp0 = Math.hypot(b.vx, b.vy), tx = ax*top, ty = ay*top, dx = tx - b.vx, dy = ty - b.vy, dl = Math.hypot(dx, dy);
     b.wx = tx; b.wy = ty;
     const step = ((ax || ay) && top > sp0 + 0.01 ? C.ACC0*(1 - 0.6*clamp(sp0/top, 0, 1)) : C.DECEL)*b.accK*dt;
@@ -1759,6 +1838,8 @@ function manDefense(dt, sawLoose) {
   if (lane) { tx = lane.x; ty = lane.y; maxS = C.CLOSE_SPEED; acc = C.CLOSE_ACC; }
   if (sawLoose) { const c = readLanding(); tx = c.x; ty = c.y; maxS = C.CLOSE_SPEED; acc = C.CLOSE_ACC; }
   else if (g.flow.loose) { tx = R.x; ty = R.y; }
+  R.wide = false; R.boxing = false;
+  aiFace(R, tx, ty, ballSpot(), dt);
   if (R.jumpT < 0) stepToward(R, tx, ty, maxS, acc, dt);
   moveDef(R, dt);
   const handUp = shot.state === "shooting" && Math.hypot(R.x - P.x, R.y - P.y) < 8 && shot.t >= params.react;
@@ -1797,7 +1878,7 @@ const AO = {
   POST_K: 0.45, POST_T: 1.6,           // how readily a bigger body posts up; s it backs down before it turns
 };
 // own: s this player has had the ball; caught: it came to them by a pass (see Passing and teammates)
-function aoFresh() { return { act: null, t: 0, think: 0, side: 1, err: 0, lean: null, rel: 0, cross: 0, fakes: 0, sx: 0, sy: 0, fin: null, look: AO.LOOK[0], why: null, own: 0, caught: false }; }
+function aoFresh() { return { act: null, t: 0, think: 0, side: 1, err: 0, lean: null, rel: 0, cross: 0, fakes: 0, sx: 0, sy: 0, fin: null, look: AO.LOOK[0], why: null, own: 0, caught: false, used: false }; }
 // A uniform 0 to 1 from the game's bell curve (the logistic fit to its distribution): the only draws are its.
 const pick = () => 1/(1 + Math.exp(-1.702*gauss()));
 function aiLeadInput() {
@@ -1900,6 +1981,10 @@ function aiLeadInput() {
   const inRange = f.dist <= (three ? AO.RANGE : 22) && f.dist >= 8;
   const inFront = def && along > -0.3 && along < 9 && Math.abs(lat) < 3.2;
   const urgent = clock < AO.CLOCK;
+  // a person's screen (see Screens and boxing out): their teammate set beside the defender, near enough to use
+  // (once a screen: used, it is not used again until it is set again)
+  if (!T.screen) a.used = false;
+  const screened = params.mateOn && def && isHuman(T) && T.screen && !a.used && T.screenT >= 0.15 && Math.hypot(T.x - P.x, T.y - P.y) < 14 && Math.hypot(T.x - D.x, T.y - D.y) < 8;
   // Two against two, the teammate first. It gives the ball up to whoever calls for it with the way clear; when the
   // teammate's defender comes to help, to the open teammate (a kick-out, or a dump-off); to a cut that has beaten its
   // defender; now and then to a teammate open for a shot when it has nothing itself, or when it has held the ball a
@@ -1935,6 +2020,7 @@ function aiLeadInput() {
       if (a.act !== "held") Object.assign(a, { act: "held", t: 0, look: a.caught ? 0.12 : AO.LOOK[0] + (AO.LOOK[1] - AO.LOOK[0])*pick() });
       if (urgent && f.dist < 30) return shoot("clock");
       if (dAir && a.t > 0.05) { i.gather = true; Object.assign(a, { act: "drive", t: 0, side: away, cross: 0, fin: null }); keep(away); return i; }   // they bit: go by
+      if (screened && a.t > 0.1) { a.caught = false; i.gather = true; Object.assign(a, { act: "screen", t: 0, why: "off the screen" }); keep(away); return i; }   // the ball on the floor, to use it
       if (a.t < a.look || !think) return i;
       if (open && inRange && pick() < (a.caught ? 0.85 : 0.7)) return shoot(a.caught ? "catch and shoot" : "open, held");
       if (a.caught && def && closing > 4 && dd < 10 && pick() < 0.8) {   // a closeout coming hard: by it
@@ -1965,6 +2051,8 @@ function aiLeadInput() {
     if (f.dist <= 10) { i.post = drib.post; return shoot("lane"); }
     if (a.act !== "back") Object.assign(a, { act: "back", t: 0 });
   }
+  // a screen to use: anything but a shot, a drive that has already got by, or one under way
+  if (screened && (!a.act || ["held", "size", "back"].includes(a.act) || (a.act === "drive" && along > 0.5))) Object.assign(a, { act: "screen", t: 0, why: "off the screen" });
   if (!a.act || a.act === "held") choose();
   if (dAir && (a.act === "size" || a.act === "back")) Object.assign(a, { act: "drive", t: 0, side: away, cross: 0, fin: null });   // in the air: go by
   keep(away);                                                          // the ball on the outside hand, away from the defender
@@ -1973,6 +2061,16 @@ function aiLeadInput() {
       toward(a.sx, a.sy);
       if (Math.hypot(a.sx - P.x, a.sy - P.y) < 1.5 || a.t > 1.2) choose();
       else if (think && open && inRange && pick() < 0.3) Object.assign(a, { act: "pull", t: 0, lean: null, why: "open, sizing up" });
+      break;
+    }
+    case "screen": {                                                   // round the screener, on the side away from the defender, then go
+      if (!T.screen) { a.act = null; break; }
+      const sx = T.x - D.x, sy = T.y - D.y, sl = Math.hypot(sx, sy) || 1, k = bodyR(T) + bodyR(P) + 0.4;
+      const wx = T.x + sx/sl*k, wy = T.y + sy/sl*k;                   // just past the screener's far shoulder, with them between you and the defender
+      toward(wx, wy);
+      const by = Math.hypot(wx - P.x, wy - P.y) < 1.6 || f.dist < frame(T).dist - 1.5;
+      if (by || a.t > 1.8) Object.assign(a, { act: "drive", t: 0, side: lat >= 0 ? -1 : 1, cross: 0, fin: null, why: "off the screen", used: true });
+      else if (think && open && inRange && a.t > 0.3 && pick() < 0.35) Object.assign(a, { act: "pull", t: 0, lean: null, why: "off the screen", used: true });
       break;
     }
     case "back": {                                                     // back out to the arc and start over
@@ -2114,6 +2212,29 @@ function boxOut() {
   const k = Math.max(2.5, Math.min(along, dP - C.BOX_GAP));
   return { x: HOOP.x + nx*k, y: HOOP.y + ny*k };
 }
+// A screen in the way (see Screens and boxing out). The AI runs into it like anyone, and sees it a reaction time after
+// it touched it: then it goes round, over the top (the side away from the rim) against a handler in range, or under
+// (between the screener and the rim) against one further out, and back on its way once past. Its own man's screen
+// is not in its way: it stays with them.
+function aroundScreen(d, tx, ty, dt) {
+  const s = params.mateOn && T.screen && d === D ? T : null;             // the teammate's screen, for the handler's defender
+  if (!s) { d.scrT = 0; d.way = 0; return { x: tx, y: ty }; }
+  const gap = bodyR(d) + bodyR(s), ds = Math.hypot(d.x - s.x, d.y - s.y);
+  if (ds < gap + 0.35) d.scrT = (d.scrT || 0) + dt;
+  else if (ds > gap + 2.5) { d.scrT = 0; d.way = 0; }
+  if ((d.scrT || 0) < params.react/1000) return { x: tx, y: ty };
+  const ax = tx - d.x, ay = ty - d.y, al = Math.hypot(ax, ay) || 1, along = ((s.x - d.x)*ax + (s.y - d.y)*ay)/al;
+  const across = Math.abs((s.x - d.x)*ay - (s.y - d.y)*ax)/al;
+  if (along < -0.2 || along > al + gap || across > gap + 0.3) return { x: tx, y: ty };   // past it, or it is not in the way
+  // across the line from the screener to where it is going: one side away from the rim, the other toward it
+  const ux = tx - s.x, uy = ty - s.y, ul = Math.hypot(ux, uy) || 1, nx = -uy/ul, ny = ux/ul;
+  if (!d.way) {
+    const top = (nx*(s.x - HOOP.x) + ny*(s.y - HOOP.y)) >= 0 ? 1 : -1;
+    d.way = frame(P).dist < 25.5 ? top : -top;                         // over the top, or under it
+  }
+  const k = gap + C.SCREEN_ROOM;
+  return { x: s.x + nx*d.way*k + ux/ul*0.5, y: s.y + ny*d.way*k + uy/ul*0.5 };
+}
 // Where the AI thinks a ball coming off the rim will come down: the flight it saw a reaction time ago, carried on as
 // a plain arc to reaching height. It can't know about the next bounce until it sees it, so a ball rattling on the
 // rim keeps changing its mind.
@@ -2199,6 +2320,7 @@ function place(p, d, r, t = { x: 41, y: 23 }, rFixed = false) {
                      hx: d.x, hy: d.y + 0.85, hvx: 0, hvy: 0, reach: null, reachCd: 0, openT: 0, foulT: 0 });
   Object.assign(R, { x: r.x, y: r.y, vx: 0, vy: 0, hand: 0, h: 0, jumpT: -1, jumpAt: null, land: 0, mode: null, sawPrev: false,
                      hx: r.x, hy: r.y + 0.85, hvx: 0, hvy: 0, reach: null, reachCd: 0 });
+  for (const b of [P, T, D, R]) Object.assign(b, STANCE());          // facing is picked up afresh
   Object.assign(shot, { state: "idle", kind: "jumper", t: 0, note: "", cooldown: 0.4, shift: 0 });
   Object.assign(hold, { state: "none", fakeT: 0, prints: [], live: false });
   Object.assign(drib, { phase: 0, side: 1, from: { x: 0.9, y: 0 }, to: { x: 0.9, y: 0 }, len: 0.9, hold: 0, crossing: false });
@@ -2314,7 +2436,7 @@ function step(input) {
   // a person whose teammate has the ball: off the ball. The left button jumps, the right one calls for it
   if (!human && mine) {
     const w = g.prev[side], n = { shot: !!mine.shot, gather: !!mine.gather, pass: !!mine.pass };
-    Object.assign(g.offIn, { u: live && !!mine.u, d: live && !!mine.d, l: live && !!mine.l, r: live && !!mine.r, x: mine.x, y: mine.y });
+    Object.assign(g.offIn, { u: live && !!mine.u, d: live && !!mine.d, l: live && !!mine.l, r: live && !!mine.r, x: mine.x, y: mine.y, post: live && !!mine.post });
     if (live && n.shot && !w.shot && T.jumpT < 0 && T.land <= 0) T.jumpT = 0;
     if (live && n.pass && !w.pass) { g.call = C.CALL_T; g.fx.push({ kind: "text", text: "Ball!", t: 0, x: T.x, y: T.y }); }
     g.prev[side] = n;
@@ -2322,7 +2444,8 @@ function step(input) {
   const def = ins[1 - side];                                          // alone, playing both ends: your input is the defender's while the AI has the ball
   if (def) {
     const dWas = g.prev[1 - side], dNow = { shot: !!def.shot, gather: !!def.gather, pass: !!def.pass };
-    Object.assign(g.defIn, { u: live && !!def.u, d: live && !!def.d, l: live && !!def.l, r: live && !!def.r, x: def.x, y: def.y });
+    Object.assign(g.defIn, { u: live && !!def.u, d: live && !!def.d, l: live && !!def.l, r: live && !!def.r, x: def.x, y: def.y,
+                             face: !!def.gather, post: live && !!def.post });   // Shift: face the ball; Space: box out
     const mineD = isHuman(D) ? D : params.mateOn && isHuman(R) ? R : null;
     if (mineD && live && dNow.shot && !dWas.shot) defenderJump(mineD);
     g.prev[1 - side] = dNow;
@@ -2391,6 +2514,7 @@ return {
   // read-only helpers for drawing and readouts
   shotContext: on(shotContext), handPositions: on(handPositions), bodyFrame: on(bodyFrame), shoulder: on(shoulder), stepFoot: on(stepFoot),
   dribbleBallPos: on(dribbleBallPos), heldBallPos: on(heldBallPos), ballFree: on(ballFree), tightness: on(tightness), airBall: on(airBall),
+  bodyR,                                                               // how close a body's center can come, with its stance (see Bodies meeting)
 };
 })();
 if (typeof module !== "undefined") module.exports = GAME_EXPORTS;

@@ -63,7 +63,7 @@ atest("It reads the room it has: open threes against a sagging defender, none fr
   const open = count(soft.whys, /^three: open/), crowded = count(tight.whys, /^three: open, held/);
   check(open >= 8, `against a soft defender it should take open threes: ${open}`);
   check(crowded === 0, `against pressure it should not shoot from the check: ${crowded}`);
-  return `${open} open threes against 6 ft of room, ${crowded} against 2.5 ft`;
+  return `${open} open threes against 7 ft of room, ${crowded} against 2.5 ft`;
 });
 
 atest("Its body decides its game: a big on a guard posts up, a guard on a big goes by them", () => {
