@@ -15,8 +15,8 @@ for (let i = 2; i < process.argv.length; i += 2) {
 }
 
 (async () => {
-  const h = await open({ seed: opts.seed }), { page, step, at, click, key } = h;
-  if (opts.guard !== null) await page.locator('#sag').fill(String(opts.guard));
+  const h = await open({ seed: opts.seed }), { page, step, at, click, key, option } = h;
+  if (opts.guard !== null) await option('sag', opts.guard);
   await at(0.5, 0.15); await step(10);
   if (opts.back) { await key('KeyS', opts.back); await step(60); }
   const counts = {}, contests = []; let made = 0, blocked = 0;

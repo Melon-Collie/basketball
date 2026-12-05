@@ -36,7 +36,7 @@ function differences(a, b) {
 }
 
 async function session(file) {
-  const h = await open({ file }), { page, step, at, click, shoot, key } = h;
+  const h = await open({ file }), { page, step, at, click, shoot, key, option } = h;
   const checkpoints = [];
   const snap = async name => {
     const s = await page.evaluate(capture);
@@ -59,33 +59,33 @@ async function session(file) {
   await at(0.56, 0.1); await step(8); await snap('aim on the backboard'); await shoot(31); await step(220); await snap('after a shot aimed at the backboard');
   await at(0.5, 0.26); await page.keyboard.down('KeyS'); await step(2); await shoot(34); await page.keyboard.up('KeyS'); await step(220); await snap('after fade');
   // 3. on-ball defender off so the lane is open: drive and go up early for a floater
-  await page.locator('#defOn').uncheck(); await at(0.5, 0.3); await step(5);
+  await option('defOn', false); await at(0.5, 0.3); await step(5);
   for (const frames of [26, 30]) { await retreat(); await page.keyboard.down('KeyW'); await until(/Floater/); await snap('floater ready'); await shoot(frames); await page.keyboard.up('KeyW'); await step(220); await snap(`after floater ${frames}`); }
   // 4. keep driving and go up late: finishes let go on the way up and on the way down, with the cursor to either side.
   //    The rim protector is told to stay home from here on, so a step-up can't stop the drive short of the rim.
-  await page.locator('#stepUp').fill('0');
+  await option('stepUp', 0);
   for (const [frames, fx] of [[20, 0.5], [44, 0.42], [23, 0.58]]) { await retreat(); await at(fx, 0.3); await page.keyboard.down('KeyW'); await until(/finish/); await snap('layup ready'); await shoot(frames); await page.keyboard.up('KeyW'); await step(220); await snap(`after layup ${frames}`); }
   // 5. the same drive with the cursor on the rim, let go at the top: dunk attempts against the rim protector
   for (let i = 0; i < 3; i++) { await retreat(); await at(0.5, 0.3); await page.keyboard.down('KeyW'); await until(/finish/); await snap('dunk ready'); await aimAtRim(); await shoot(31); await page.keyboard.up('KeyW'); await step(220); await snap(`after dunk ${i}`); }
   // 6. rim protector off too: clean dunks
-  await page.locator('#rimOn').uncheck();
+  await option('rimOn', false);
   for (let i = 0; i < 3; i++) {
     await retreat(); await at(0.5, 0.3); await page.keyboard.down('KeyW'); await until(/finish/); await aimAtRim();
     await shoot(31); await page.keyboard.up('KeyW');
     await step(12); await snap(`dunk in flight ${i}`); await step(40); await snap(`dunk bounce ${i}`); await step(170); await snap(`after open dunk ${i}`);
   }
-  await page.locator('#rimOn').check();
+  await option('rimOn', true);
   // 7. gather on the move and go up off the steps, with a euro step
   await retreat(); await page.keyboard.down('KeyW'); await until(/Floater/); await page.keyboard.press('ShiftLeft'); await step(13); await page.keyboard.down('KeyD'); await step(8); await snap('gather steps'); await shoot(24); await page.keyboard.up('KeyD'); await page.keyboard.up('KeyW'); await step(220); await snap('after gather finish');
   // 8. defender back on: dead dribble, pump fake, pivot, then a set shot
-  await page.locator('#stepUp').fill('50'); await page.locator('#defOn').check(); await retreat(); await key('KeyW', 30); await step(30); await at(0.5, 0.3);
+  await option('stepUp', 50); await option('defOn', true); await retreat(); await key('KeyW', 30); await step(30); await at(0.5, 0.3);
   await page.keyboard.press('ShiftLeft'); await step(10); await click(2); await step(20); await snap('pump fake'); await key('KeyA', 12); await snap('pivot'); await shoot(31); await step(220); await snap('after set shot');
   // 9. crossovers while moving, then a pull-up, and a jump that is never let go
   for (let i = 0; i < 6; i++) { await at(i % 2 ? 0.62 : 0.38, 0.5); await key(i % 2 ? 'KeyA' : 'KeyD', 22); }
   await snap('after crossovers'); await at(0.5, 0.2); await page.keyboard.down('KeyW'); await step(20); await shoot(29); await page.keyboard.up('KeyW'); await step(220); await snap('after pull-up');
   await page.mouse.down(); await step(72); await page.mouse.up(); await snap('travelling');
   // 10. open jumpers for a spread of outcomes
-  await page.locator('#defOn').uncheck(); await retreat(); await key('KeyW', 40); await step(30); await aimAtRim();
+  await option('defOn', false); await retreat(); await key('KeyW', 40); await step(30); await aimAtRim();
   for (const frames of [31, 31, 32, 30, 31, 33]) { await step(3); await shoot(frames); await step(220); await snap(`open jumper ${frames}`); }
   await page.locator('#reset').click(); await step(5); await snap('after reset');
   await h.close();

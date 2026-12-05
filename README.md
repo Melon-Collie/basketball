@@ -2,9 +2,11 @@
 
 A proof-of-concept basketball game exploring a shot model where input sets the aim and the situation sets the scatter, so no input can guarantee a make.
 
-The prototype opens as a game: two sides take turns with the ball against an AI defense, first to 21, with a shot clock, three seconds in the lane, live rebounds and free throws. Home is always white and Away always purple, on the court and on the scoreboard, whichever of them has the ball. Add `?lab` to the address, or untick Game rules on the page, for free shooting with the rules off.
+The prototype opens on a first screen where you pick a game: **1 on 1** or **2 on 2**, against **the AI**, against **a friend online**, or **watching the AI** play itself. Bodies for you and the AI opponent are picked there too. **Play** starts a game: two sides take turns with the ball, first to 21, with a shot clock, three seconds in the lane, live rebounds and free throws. Home is always white and Away always purple, on the court and on the scoreboard, whichever of them has the ball. **Practice** is free shooting with the rules off and the analysis panels open; `?lab` on the address goes straight there.
 
-Two people can play each other, one against one with no rim protector, from the "Play online" panel under the court: one presses Host a game and sends the other the link it gives, and the game starts when they open it. A free public service introduces the two browsers; if it is down, the panel offers a way to connect by passing codes by hand. Whoever doesn't have the ball controls the on-ball defender. When a game ends, both press Play again for a rematch on the same connection; the side that lost has the ball first. Your own input always lands after 25 ms; the other player is guessed and corrected, so a slow connection doesn't make you wait. The design doc lists its limits.
+In a game, **Esc** (or the Menu button) pauses it, offline, with Resume, Restart, Options, How to play and Quit to menu. Online it opens the same menu without pausing. The sliders that tune the shot, the finishing and the AI are under **Options**, from the first screen or the menu, and every choice is remembered by your browser. The shot analysis (the side-on view of the last shot, how it was resolved, the current look and your stats) is hidden in a game behind the **Shot details** box in the top bar, and always open in Practice.
+
+Two people can play each other, 1 on 1 or 2 on 2 with an AI teammate each, by picking **A friend online**: one presses Host a game and sends the other the link it gives, and the game starts when they open it. The host's choice of 1 on 1 or 2 on 2 decides. A free public service introduces the two browsers; if it is down, the page offers a way to connect by passing codes by hand. Whoever doesn't have the ball controls the on-ball defender. When a game ends, both press Play again for a rematch on the same connection; the side that lost has the ball first. Your own input always lands after 25 ms; the other player is guessed and corrected, so a slow connection doesn't make you wait. The design doc lists its limits.
 
 ## Contents
 
@@ -124,7 +126,7 @@ npm install
 npx playwright install chromium
 ```
 
-`replay.js` is a check that a refactor didn't change behavior. It plays one scripted session of free shooting, covering every way of shooting, in the working tree and in a git ref (`HEAD` by default), compares the panels and both canvases at each checkpoint, and exits 1 on any difference:
+`replay.js` is a check that a refactor didn't change behavior. It plays one scripted session of practice (free shooting), covering every way of shooting, in the working tree and in a git ref (`HEAD` by default), compares the panels and both canvases at each checkpoint, and exits 1 on any difference:
 
 ```bash
 node tools/replay.js
@@ -171,6 +173,6 @@ Nothing but a shot's scatter is left to chance. Reaching into the handler, getti
 
 After a miss the ball is live. **Pressing the left mouse button** jumps for it, for whoever is on offense as well, and it goes to whoever's reach it comes into first. Stand your ground under it and a player running into your back is stopped there. That holds from the moment a shooter lands, too: the AI boxes the shooter out while the shot is in the air, and goes for the ball a reaction time after it comes off the rim, reading the arc it saw.
 
-The shot meter sits beside your cursor, with its release line level with the cursor, so you can time a shot without looking away from your aim. Untick **Shot meter follows the cursor**, under Display, to have it beside your player instead. The choice is remembered by your browser and is yours alone in an online game.
+The shot meter sits beside your cursor, with its release line level with the cursor, so you can time a shot without looking away from your aim. Untick **Shot meter follows the cursor**, under Display in Options, to have it beside your player instead. The choice is remembered by your browser and is yours alone in an online game.
 
 See the design doc for how the jump and the one shot work.
