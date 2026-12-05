@@ -253,7 +253,7 @@ dialog .row{display:flex;gap:8px;margin-top:16px}
           <button id="newGame" type="button">New game</button>
         </div>
         <div class="court-box"><canvas id="court" tabindex="0" aria-label="Half court. Move with W A S D, aim with the mouse, press the mouse button to jump and let it go to shoot."></canvas></div>
-        <p class="keys" id="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move · mouse aims, left button jumps and shoots · <kbd>Shift</kbd> dribble or gather · <kbd>Space</kbd> post up · right button passes · <kbd>Esc</kbd> menu</p>
+        <p class="keys" id="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move · mouse aims, left button jumps and shoots · <kbd>Shift</kbd> dribble or gather (on defense: face the ball) · <kbd>Space</kbd> post up, screen, or box out · right button passes · <kbd>Esc</kbd> menu</p>
         <p class="caption netStatus" id="netStatusGame" hidden></p>
         <p class="caption" id="netStats" hidden></p>
         <div class="detailsOnly">
@@ -381,7 +381,8 @@ dialog .row{display:flex;gap:8px;margin-top:16px}
       <p><strong>Post up:</strong> hold <kbd>Space</kbd> on the dribble and you turn your back to the defender, with the ball low on your far hip (the cursor picks which) and no faster than a walk. Back into them to back them down: you can only move someone smaller. Let go of <kbd>Space</kbd> to face up, or let go while moving sideways to spin past their shoulder. It works anywhere. Jump out of it inside 10 ft for a hook: the cursor is the ball, so hold it high or out wide, away from their arm. Further out it is a turnaround jumper: you turn to the rim in the air, so let it go once you're square, and lean away as you go up to fade. Press <kbd>Shift</kbd> in it for a drop step: two big steps, the first round the defender's hip, the second on to the rim, then go up for a finish.</p>
       <p><strong>Gather:</strong> press <kbd>Shift</kbd> to pick up your dribble. On the move you get two gather steps: each foot follows WASD until it plants (a ghost circle shows where it will land), so you can steer it mid-step. Changing direction on the second step is a euro; letting go of WASD on the second step is a jump stop. The cursor holds the ball on the steps: out to either side, tucked in, or between. It moves at hand speed, never behind your back, and a defender's hand that gets to it takes it unless your body is in the way. Jump whenever you want to go up. Gathered while stopped, your dribble is dead: the cursor holds the ball and turns your body around the pivot foot, and WASD moves your free foot. The first foot you move is the one on the ball’s side. You can’t dribble again until you shoot.</p>
       <p><strong>Passing (2 on 2):</strong> the right mouse button passes to wherever your cursor is, which is also where your ball hand already is, so the defense can see it coming. Tap for a chest pass, double click for a bounce pass, hold for a lob (the longer the hold, the higher it goes, thrown when you let go). The ball leaves a fifth of a second after the press; in the air it goes at once. A pass that goes near a defender can be knocked away, or picked off if they had time to see it. Off the ball you play your own player: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> moves, the left button jumps, and the right button calls for the ball. Caught standing, you are in a triple threat; caught on the move, you are on gather steps with your dribble still there (<kbd>Shift</kbd> puts it on the floor). Your own player has a ring under them.</p>
-      <p><strong>On defense:</strong> when the other side has the ball you guard your own man, the handler or, 2 on 2, the other one; a ring shows which player is you. <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> moves, the cursor is your hand and the left button jumps. Point the cursor at the handler for a hand up, which is what a contest reads; how far it is from you is how far you reach. A hand that gets to the ball with nothing in the way takes it, but one that swipes into their body or their off arm is a reach-in. Stand in front of a drive and let them run into you for a charge. It reads you, too: sag off and it shoots, crowd it and it drives or pump fakes, overplay one side and it crosses over, and a bigger body posts you up.</p>
+      <p><strong>Screens (2 on 2):</strong> off the ball, hold <kbd>Space</kbd> to set a screen: you plant wide, facing your cursor, and don't move until you let go. Set it beside your teammate's defender and the AI with the ball comes off your shoulder; its defender runs into you, and only goes round (over the top, or under you far from the basket) a moment later. Let go and roll to the rim, and call for it.</p>
+      <p><strong>On defense:</strong> when the other side has the ball you guard your own man, the handler or, 2 on 2, the other one; a ring shows which player is you. <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> moves, the cursor is your hand and the left button jumps. You face your cursor; hold <kbd>Shift</kbd> to face the ball instead and put your hand somewhere else, in a passing lane, say. Facing matters: you move at full speed forward and sliding, but backpedal slower; your hand only reaches in front of you; and you are hardest to move with your chest or back square to whoever runs into you. Turning takes a moment, so a crossover that turns you round costs you. Point the cursor at the handler for a hand up, which is what a contest reads; how far it is from you is how far you reach. A hand that gets to the ball with nothing in the way takes it, but one that swipes into their body or their off arm is a reach-in. Stand in front of a drive and let them run into you for a charge. Once a shot is up, hold <kbd>Space</kbd> to box out: wide, your back to the nearest player on offense, shuffling to keep them behind you. It reads you, too: sag off and it shoots, crowd it and it drives or pump fakes, overplay one side and it crosses over, and a bigger body posts you up.</p>
       <p><strong>Close in without driving,</strong> from about 4 to 8 ft, a set shot is part finish: aim and timing matter less the closer you are.</p>
     </div>
   </dialog>
@@ -558,7 +559,7 @@ const KEYMAP = { KeyW: "u", ArrowUp: "u", KeyS: "d", ArrowDown: "d", KeyA: "l", 
 window.addEventListener("keydown", e => {
   if (!inGame() || anyOpen()) return;                                   // the keys are the game's only while it is on screen with no menu over it
   if (e.key === "Shift") { if (!e.repeat) held.gather = tapped.gather = true; return; }       // Shift: gather, or put the ball on the floor
-  if (e.code === "Space") { e.preventDefault(); held.post = true; return; }                     // Space, held: the post stance
+  if (e.code === "Space") { e.preventDefault(); held.post = true; return; }                     // Space, held: the post stance, a screen or a box-out
   if (KEYMAP[e.code]) { held[KEYMAP[e.code]] = true; e.preventDefault(); }
 });
 window.addEventListener("keyup", e => {
@@ -591,7 +592,7 @@ const OUTLINE = "#14202B";
 // turned to smoothly.
 const look = { P: null, T: null, D: null, R: null };            // per body: facing (radians), how far it has run (for the feet), last spot
 const SHOULDERS = { P: 1.0, T: 1.0, D: 1.0, R: 1.25 };   // ft: half the width of the shoulders, for the anchor; the rim protector is the big
-const widthOf = (name, b) => b.rim ? SHOULDERS.R : SHOULDERS.P*(b.r || C.BODY.P)/C.BODY.P;   // a body's own grows with its frame
+const widthOf = (name, b) => (b.rim ? SHOULDERS.R : SHOULDERS.P*(b.r || C.BODY.P)/C.BODY.P)*(b.wide ? C.WIDE : 1);   // a body's own grows with its frame, and with a wide stance (a screen, a box-out)
 // Where the ball is when it is out of everyone's hands: a shot, a loose ball or a pass.
 const ballOut = () => G.ball && G.ball.path ? pathPoint(G.ball) : null;
 // Your own player: the one you play wherever the ball is. Alone that is side 0's; online, your side's.
@@ -645,13 +646,16 @@ function drawBody(name, b, o) {
     ctx.beginPath(); ctx.arc(hx, hy, ppf*(hd.r || 0.25)*sc, 0, 2*Math.PI); ctx.fill(); ctx.stroke();
   }
 }
-// A defender looks at the ball: in the handler's hands, or wherever it is once it has left them.
+// A defender faces the way the game has them facing (see Facing): their cursor, the ball, or turned to run. Boxing
+// out, their feet are wide and both arms out.
 function drawDefender(def, name, color) {
   const mine = ease[name], was = nudge, h = Math.max(0, def.h + mine.h);
   nudge = mine;
-  const watch = ballOut() || P, fx = watch.x - def.x, fy = watch.y - def.y;
-  const sp = Math.hypot(def.vx, def.vy), wide = 0.45 + 0.5*GM.clamp(1 - (sp - 4)/8, 0, 1);   // in a stance, wide; running, under them
-  drawBody(name, def, { h, color, face: Math.hypot(fx, fy) > 0.2 ? { x: fx, y: fy } : { x: 0, y: -1 }, exact: false, feet: true, wide, hands: (u, r) => {
+  const watch = ballOut() || P, fx = watch.x - def.x, fy = watch.y - def.y, own = def.fa !== null && def.fa !== undefined;
+  const sp = Math.hypot(def.vx, def.vy), wide = def.boxing ? 1.0 : 0.45 + 0.5*GM.clamp(1 - (sp - 4)/8, 0, 1);   // in a stance, wide; running, under them
+  const face = own ? { x: Math.cos(def.fa), y: Math.sin(def.fa) } : Math.hypot(fx, fy) > 0.2 ? { x: fx, y: fy } : { x: 0, y: -1 };
+  drawBody(name, def, { h, color, face, exact: own, feet: true, wide, hands: (u, r) => {
+    if (def.boxing) return [-1, 1].map(s => ({ x: def.x + r.x*1.7*s - u.x*0.2, y: def.y + r.y*1.7*s - u.y*0.2, r: 0.27 }));   // arms out wide, a little back
     // The hand they use is where they put it (the AI's goes toward the handler), on the arm nearer it; it changes arms
     // only once the hand is well over to the other side, so a hand straight in front stays on one. The other arm hangs
     // relaxed when that hand is in front, spreads out the other way when it is out to the side (both arms wide, taking
@@ -744,8 +748,11 @@ function draw() {
   if (params.mateOn) {                                   // the handler's teammate, off the ball: watching it, hands up going for it
     const was = nudge, th = Math.max(0, M.h + ease.T.h), w = ballOut() || P;
     nudge = ease.T;
-    drawBody("T", M, { h: th, color: sideColor(G.flow.offense), face: Math.hypot(w.x - M.x, w.y - M.y) > 0.2 ? { x: w.x - M.x, y: w.y - M.y } : { x: 0, y: -1 },
-      exact: false, feet: true, hands: (u, r) => { const up = M.jumpT >= 0 ? ppf*2.2 : 0; return [-1, 1].map(s => ({ x: M.x + r.x*0.85*s + u.x*0.45, y: M.y + r.y*0.85*s + u.y*0.45, lift: up })); } });
+    const set = M.screen && M.fa !== null && M.fa !== undefined;      // a screen: planted wide, facing the cursor, hands in at the chest
+    drawBody("T", M, { h: th, color: sideColor(G.flow.offense), face: set ? { x: Math.cos(M.fa), y: Math.sin(M.fa) } : Math.hypot(w.x - M.x, w.y - M.y) > 0.2 ? { x: w.x - M.x, y: w.y - M.y } : { x: 0, y: -1 },
+      exact: set, feet: true, wide: set ? 1.0 : 0.45, hands: (u, r) => {
+        if (set) return [-1, 1].map(s => ({ x: M.x + r.x*0.3*s + u.x*0.55, y: M.y + r.y*0.3*s + u.y*0.55 }));
+        const up = M.jumpT >= 0 ? ppf*2.2 : 0; return [-1, 1].map(s => ({ x: M.x + r.x*0.85*s + u.x*0.45, y: M.y + r.y*0.85*s + u.y*0.45, lift: up })); } });
     nudge = was;
   }
 

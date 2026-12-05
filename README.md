@@ -22,7 +22,7 @@ Two people can play each other, 1 on 1 or 2 on 2 with an AI teammate each, by pi
   - `calibrate.js`: solves the noise settings against the design targets and writes `calibration.js`.
   - `calibration.js`: the generated settings, applied to the noise model when the prototype loads.
   - `measure.js`: reports make and block rates with defenders' hands in the simulation.
-  - `tests.js`, `tests-launch.js`, `tests-situation.js`, `tests-game.js`, `tests-rules.js`, `tests-rollback.js`, `tests-frame.js`, `tests-pass.js`, `tests-aio.js`, `tests-team.js`: physics tests, the launch continuity check, the situation rules, the game played from scripted input, the rules of a game, two-player play, frames, passing in the two against two, the AI with the ball, and two against two with the AI.
+  - `tests.js`, `tests-launch.js`, `tests-situation.js`, `tests-game.js`, `tests-rules.js`, `tests-rollback.js`, `tests-frame.js`, `tests-pass.js`, `tests-aio.js`, `tests-team.js`, `tests-screen.js`: physics tests, the launch continuity check, the situation rules, the game played from scripted input, the rules of a game, two-player play, frames, passing in the two against two, the AI with the ball, two against two with the AI, and facing, screens and boxing out.
 
 ## Running the simulation
 
@@ -62,6 +62,10 @@ node sim/tests-aio.js
 
 ```bash
 node sim/tests-team.js
+```
+
+```bash
+node sim/tests-screen.js
 ```
 
 The AI with the ball against scripted defenders, possession by possession (`--why` says why it took each shot, `--frames big,guard` gives it a big against your guard):
@@ -168,6 +172,10 @@ Mouse and keyboard:
 - On the gather steps **the cursor holds the ball**: out to either side, tucked in, or anywhere between. It moves at hand speed, so swinging it across takes a moment, and never behind your back. Keep it away from the defender's hand: one that gets to it takes it, unless your body is in the way. The defenders read your steps a reaction time late, so a euro goes where they saw nothing coming.
 
 On defense, in an online game: **WASD** moves, the **cursor** is your hand (point it at the ball handler to contest, get it onto the ball to take it), and **pressing the left mouse button** jumps. Your arm is one length: with the cursor close to your body the hand goes straight up, as high as you can reach; further away it reaches out toward the ball, and lower.
+
+On defense you face your **cursor**, or the ball while you hold **Shift**, so you can face-guard a man or turn to see the ball. Facing costs: you slide and run forward at full speed but backpedal slower, your hand only reaches round in front of you, and you are hard to move only when square to whoever runs into you. Turning takes about a third of a second for a half turn, and none in the air.
+
+**Space** is the body button. With the ball it posts up. Off the ball on offense (two against two) it **sets a screen**: you plant, wider, and can't move until you let go. Your AI teammate with the ball comes off it, and its defender has to fight over or under. On defense, once a shot is up, it **boxes out**: wider, your back to the nearest man, and only a shuffle.
 
 Nothing but a shot's scatter is left to chance. Reaching into the handler, getting a hand on a shooter's arms, running into a shooter and jumping over a rebounder's back are fouls, called from what the bodies and hands actually did, and the AI is held to the same rules.
 

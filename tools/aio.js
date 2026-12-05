@@ -5,7 +5,7 @@
 //   node tools/aio.js [possessions per defender, default 120] [--frames guard,big]   (the AI's body, then the defender's)
 //
 // The defenders read the handler as they were REACT s ago, like a person, and put their hand at the ball.
-//   soft       sags 6 ft off, between the handler and the rim, never jumps
+//   soft       sags 7 ft off, between the handler and the rim, never jumps (past the 6.5 ft it wants for a three)
 //   solid      3.5 ft off, contests every shot it sees from within 5 ft
 //   pressure   2.5 ft off, jumps at fakes too, and reaches for the ball every so often
 //   none       no on-ball defender at all
@@ -29,7 +29,7 @@ function defender(kind) {
       if (ml > 0.3) { i.r = mx/ml > 0.38; i.l = mx/ml < -0.38; i.d = my/ml > 0.38; i.u = my/ml < -0.38; }
       return i;
     }
-    const s = hist[0], gap = kind === 'soft' ? 6 : kind === 'solid' ? 3.5 : 2.5;
+    const s = hist[0], gap = kind === 'soft' ? 7 : kind === 'solid' ? 3.5 : 2.5;
     const ex = s.x + s.vx*REACT, ey = s.y + s.vy*REACT, dx = RIM.x - ex, dy = RIM.y - ey, dl = Math.hypot(dx, dy) || 1;
     const k = Math.min(gap, dl*0.6), tx = ex + dx/dl*k, ty = ey + dy/dl*k;
     const mx = tx - D.x, my = ty - D.y, ml = Math.hypot(mx, my);

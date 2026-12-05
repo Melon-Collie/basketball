@@ -412,6 +412,49 @@ The body is drawn turning in the air as the game has it: to the rim, or side-on 
 
 **Still to come:** the arm bar (above), with frames. Three seconds in the lane is in (see The game). The AI only bodies up, on purpose: fronting and playing three-quarter are ways of denying the entry pass, so they wait for passing and teammates. Shading a side or playing off a post player who already has the ball were considered and left out for now.
 
+## Facing
+
+A body on defense faces one way, and which way is a choice that costs something. A person guarding faces their **cursor**, or the ball while holding **Shift**: face-guard a man off the ball, or turn to the ball to see it and play the passing lane. Until now a defender was only drawn facing the ball, and nothing followed from it.
+
+- **Turning** is 10 rad/s, about a third of a second for a half turn. In the air nobody turns. A body with no facing yet (a new possession) is turned at once.
+- **Movement.** Forward and sliding, within 1.92 rad (110°) of the way they face, are full speed. Beyond it, speed falls in a straight line to 0.8 of it going straight back: a backpedal is 11.2 ft/s against 14.
+- **Reach.** The hand gets only to within 2.0 rad (115°) either side of the way they face. A cursor behind them leaves it at the edge, at the same distance out. Facing the ball and reaching for a man behind you doesn't work; turn to him first.
+- **Contact.** The brace that makes a set body hard to move (see Bodies meeting) is scaled by how square it is to the one meeting it: full within 0.7 rad of square, down to 0.45 of it side-on. A handler running into a set defender for 0.75 s moved one facing them 0.19 ft and one side-on 0.77 ft.
+
+**The AI faces too,** and pays the same. It watches the ball (in flight, where the ball is; otherwise the handler where it saw them a reaction time ago, as everything else it does), and opens its hips toward where it is going, up to the edge of full speed, so a slide stays a slide. More than 5 ft from where it wants to be, and needing to turn more than 2 rad from the ball, it turns and runs. Boxing out, its back is to the one it boxes. Without the hip opening its retreats were backpedals, at 0.8 of its speed, and the post spin test came out marginal; with it, the AI's numbers are back where they were (see Balance, below).
+
+**On offense** facing is unchanged: the handler's facing is the game's (dribble, pivot, gather steps, the post), and the player off the ball has none except while screening.
+
+## Screens and boxing out
+
+**Space is the body button.** With the ball it posts up (see The post stance). Off the ball on offense it **sets a screen**. On defense, once a shot is up or the ball is loose, it **boxes out**.
+
+- **A screen** plants the body where it is: it stops, can't move while Space is held, faces the cursor, and is 1.15 times as wide. It is a body like any other, set and square, so a defender running into it is stopped there (see Bodies meeting); nothing is scripted. Let go of Space and it moves again. Setting one in the air or on landing waits until the feet are down. There is no moving-screen foul: a screen can't move.
+- **A box-out** is 1.15 times as wide, back to the nearest player on the other side (in two against two, the nearer of the two), and moves at 0.45 of full speed, a shuffle to hold the spot. Off the glass it is the standing-your-ground rule as it was, with a wider body and the brace of facing them square. Before a shot, Space on defense does nothing.
+
+**The AI defender against a screen** fights round it. It goes on chasing its man as it was until it has been held up on the screener (within its body's reach of them and 0.35 ft) for a reaction time, which is the screen working. Then, with the screener in its way, it heads for a spot beside them, its gap and 0.6 ft out and half a foot on: **over** the screen, on the side away from the rim, if its man is inside 25.5 ft (in range for a three), **under** it otherwise. More than 2.5 ft clear of the screener it starts again. There is no switching: the defense stays man to man.
+
+**The AI handler uses a screen a person sets for it.** Set within 14 ft of it and 8 ft of its defender, for 0.15 s, it goes for the spot just past the screener on the far side from its defender, a body's width and 0.4 ft beyond them. Past it (or after 1.8 s) it drives off the screen, and 35% of the time, open and in range, pulls up instead. From the triple threat it puts the ball on the floor to use it; on the dribble it leaves sizing up, backing out, or a drive that has not gone far. It uses each screen once: let go and set it again for another.
+
+**The AI doesn't set screens,** neither for you nor against you. A person sets them, and only off the ball on offense.
+
+### Status: built
+
+In `sim/game.js` and the page: a defender is drawn facing the way the game has it, arms out when boxing out, and a screener faces the cursor, wide, hands at the chest. The online input already carried Space and Shift for every side, so nothing changed there. `sim/tests-screen.js` covers it:
+
+| Test | Result |
+| --- | --- |
+| Turning, and Shift | Half a turn in 0.32 s; Shift turns them to the ball |
+| Speed by facing | Forward 14.0, sliding 14.0, backpedalling 11.2 ft/s |
+| Reach | The hand stopped at 2.0 rad round with the cursor behind |
+| Contact | Square gave 0.19 ft, side-on 0.77 ft |
+| A box-out | 0.98 ft wide against 0.85, back to the shooter, shuffling at 6.3 ft/s |
+| A screen | Planted until let go |
+| The AI off a screen | Used it 5 of 5 seeds, and got 2.4 ft nearer the rim than its defender at best, against 1.5 ft behind without; its defender held up a reaction time or more 5 of 5 |
+| Determinism | Same seed and screens, same game |
+
+**Balance.** One against one, the AI with the ball against scripted defenders, points a possession before and after: none 2.35 / 2.35, soft 1.32 / 1.23, solid 1.36 / 1.48, pressure 1.50 / 1.52. The soft defender now sags 7 ft (was 6): at 6 it never left the AI the 6.5 ft it wants for a three, which was a coincidence of the two numbers, not the defense. Two against two, AI on all four over seeds 5 to 7: 0.78 a possession against 0.76 before, within the noise; the turn rate alone is worth about 0.05. The frames matrix is unchanged except the drive row, where handlers finish 0.1 to 0.3 ft better.
+
 ## Shot noise and clean looks
 
 Every shot carries a universal noise floor, the same for every body, plus situational noise on top. Clean looks get a capped premium, and their misses rim out instead of clanging.
@@ -881,7 +924,7 @@ With different bodies, a big on a guard posts up (about two in five of its shots
 
 ## Two against two with the AI
 
-Two against two, alone (**2 on 2** against **The AI** on the first screen): the other side's pair is the AI's on their possessions, and you guard your own man, the handler or the other one. On yours, your AI teammate plays with you as before. **Watch the AI** (`params.watch`, offline only, a choice on the first screen) has the AI play all four, yours too, with the camera on the ball: for seeing how it plays, and catching it doing something odd. Your input does nothing while it is on. Screens and switching are not in: the defense is strict man to man.
+Two against two, alone (**2 on 2** against **The AI** on the first screen): the other side's pair is the AI's on their possessions, and you guard your own man, the handler or the other one. On yours, your AI teammate plays with you as before. **Watch the AI** (`params.watch`, offline only, a choice on the first screen) has the AI play all four, yours too, with the camera on the ball: for seeing how it plays, and catching it doing something odd. Your input does nothing while it is on. A person off the ball can set screens (see Screens and boxing out); there is no switching, and the AI sets no screens: the defense is strict man to man.
 
 **The handler is the AI with the ball** (see The AI with the ball), plus the teammate. It passes, as a person does, with a tap of the pass button and the cursor where the ball should go, aimed where the teammate will be when it gets there, and no further than where they are heading. Through the 0.2 s wind-up the ball stays where it was, away from its defender. It throws only when the pass will get there: never past the face of a defender within 6 ft (inside 0.5 radians of straight through them), and clear of every defender's body by their pick reach and 0.6 ft, and of their hand by its reach and 0.5 ft, where each will be as it goes by. The one guarding the teammate is checked where they are, carried on as they are going, and at the same place beside the teammate's catch.
 
@@ -1264,6 +1307,11 @@ The context cutoffs, drive speeds and RIM\_CONTEST\_SIG now live in `sim/situati
 | PASS\_LOCK / CATCH\_LOW / MAGNET\_R | 0.4 s / 0.5 ft / 6 ft | The passer can't have it back this soon; nothing lower is caught; a pass aimed this near the teammate is pulled to them |
 | PICK\_K / PICK\_T / BLIND\_V | 0.7 / 0.6 / 6 ft/s | A defender catches a pass only this close (share of a teammate's reach) and after this share of a reaction time; running away from the passer this fast, it can't see it |
 | DEFLECT\_K / DEFLECT\_A | 0.45 / 0.9 rad | A deflected pass keeps this share of its speed and goes up to this far off its line |
+| FACE\_TURN / RUN\_TURN | 10 rad/s / 5 ft | How fast a defender turns; how far from its spot the AI turns and runs |
+| FREE\_A / BACK\_K | 1.92 rad / 0.8 | Full speed within this of the way a defender faces; going straight back, this share of it |
+| REACH\_A | 2.0 rad | The hand reaches no further round from the facing than this |
+| SQUARE\_A / SIDE\_K | 0.7 rad / 0.45 | The full brace within this of square; side-on, this share of it |
+| WIDE / BOX\_SPEED / SCREEN\_ROOM | 1.15 / 0.45 / 0.6 ft | A screen or box-out is this much wider; a box-out moves at this share of full speed; the AI goes round a screen this far clear |
 
 **Options (sliders) and defaults:** timing assist ±15 ms, perfect release bonus 30%, scatter in the air 2.0 in at 5 ft/s, aim assist 40%, release line shift 1.0×, layup speed limit 11.4 ft/s, on-ball defender and rim protector on, rim protector steps up 50% (when the handler is level with their defender), guarding distance 4.5 ft, the AI's read of you 260 ms, AI top speed 13 ft/s, AI reaches after 1.8 s and again after 3 s, AI sees a shot after 250 ms, defender's contest reach 1.0×, pass magnetism 50%, the AI's release ±30 ms. None is a rating: each is the mechanic in its own units, the same for every player. They are under Options, from the first screen or the pause menu. The page remembers every one of them, the first screen's choice of game, and the opponent's body, in the browser: they come back when it opens and after an online game, and a new game keeps them. Two against two takes the rim protector over while it is on and gives your setting back after; online the host's settings are used, and Options shows them locked.
 
@@ -1283,14 +1331,15 @@ Full physics is built, the game runs outside the page, and there is a first set 
 - **A dunk's carry is a straight line at a fixed speed,** not a simulated arm.
 - **Free throws only exist under the game rules.** In the shot lab, fouls and and-ones are still only labeled.
 - **The rules are a first pass:** bare rebounding and no rebound off the last free throw (see The game).
-- **The AI with the ball is a first version** (see The AI with the ball, and Two against two with the AI). It has no hesitation or in-and-out moves, it reads you as you are, not late, and it doesn't throw bounce passes or lobs. Two against two there are no screens, no switching, and no three against three yet.
+- **The AI with the ball is a first version** (see The AI with the ball, and Two against two with the AI). It has no hesitation or in-and-out moves, it reads you as you are, not late, and it doesn't throw bounce passes or lobs. Two against two it uses a screen a person sets, but sets none itself; there is no switching, and no three against three yet.
 - **Dribbling isn't final:** no between the legs or behind the back yet. A spin exists only out of the post stance.
 - **Contact only moves bodies and calls charges and over the back.** Running into a dribbler doesn't threaten the ball, a defender who isn't set isn't called for blocking, and nobody falls.
-- **Passing is a first version.** No pass fakes, no screens, and no off-ball three seconds. The AI teammate's frame, and the AI defender's, is the anchor, with no picker yet.
+- **Passing is a first version.** No pass fakes and no off-ball three seconds. The AI teammate's frame, and the AI defender's, is the anchor, with no picker yet.
 - **The AI teammate's cuts rarely get open.** Its defender plays between it and the rim, so a cut straight in runs into them; it gets a step only when its defender has sagged off to help, and the AI handler passes to a cut only with the defender behind it.
 - **The rim protector's step-up choice is shown in the panel;** in the real game, reading its position should be the skill.
 - **How often a player blocks a tight jumper is not known yet.** The arm now has a length, a block has a window of about 170 ms, and its edges are tips (see Calibration). Whether that lands near the frames target of about 1 in 12 tight contests depends on how people time their jumps, which only play will show.
 - **A defender's jump after the release does nothing,** because a shot's flight is worked out at the release. For a jumper the ball is out of reach by then anyway; for a floater or a layup near the rim it may not be.
+- **Screens are a first version** (see Screens and boxing out). The AI doesn't set them, nobody switches, a screener can't roll or pop (they let go and move like anyone), and Space off the ball while a shot is up plants a screen rather than a box-out on the shooter's side.
 - **The live scatter breakdown bar still uses the landing-point component sizes,** including a distance share the physics no longer has. The scatter figure beside it comes from the noise model.
 
 **Roadmap:**
@@ -1298,11 +1347,11 @@ Full physics is built, the game runs outside the page, and there is a first set 
 1. **Full physics:** done. Standalone physics, calibration, then wiring into the game with a side-on feedback view.
 2. **Frames:** height, wingspan and weight replace the rating sliders.
 3. **Fouls and free throws:** a first version is in, under the game rules.
-4. **Passing and teammates:** a first version is in (see Passing and teammates): chest, bounce and lob passes, catching into a triple threat or on the move, and a 2v2 with an AI teammate, alone or online. Next: catch-and-shoot rhythm, screens, and the AI teammate putting it on the floor.
+4. **Passing and teammates:** a first version is in (see Passing and teammates): chest, bounce and lob passes, catching into a triple threat or on the move, and a 2v2 with an AI teammate, alone or online. Next: catch-and-shoot rhythm, the AI teammate setting screens and putting it on the floor. A person can set screens now (see Screens and boxing out).
 5. **Rebounding:** misses are live balls on real caroms, and jumping, boxing out, the AI boxing the shooter out and reading the ball off the rim, and its reaction time are in. Size and strength wait for frames.
 6. **Post play:** the stance is in (see The post stance): back to the defender, backing down, facing up and spinning. Next are shots and the drop step out of it, then the AI's other ways of guarding it.
 7. **Human defense controls:** a first version is in for the on-ball defender (see Two players online). Two against two, the person on defense also guards off the ball, and their hand deflects passes.
-8. **The AI with the ball:** one against one and two against two are in (see The AI with the ball, and Two against two with the AI): alone you play both ends and it plays the other side, passing to its teammate, and a watch mode plays all four. Next: screens, three against three, and a frame picker for both sides' AI teammates.
+8. **The AI with the ball:** one against one and two against two are in (see The AI with the ball, and Two against two with the AI): alone you play both ends and it plays the other side, passing to its teammate, and a watch mode plays all four. Next: setting screens and switching, three against three, and a frame picker for both sides' AI teammates.
 
 **Engineering:** the whole game now runs outside the page. Physics, launch, noise, the situation rules and the game itself are modules in `sim/`, tested in Node, and the page only handles input and drawing. The game is deterministic on one JavaScript engine. Across engines that is not guaranteed, because functions like `Math.sin` may differ in their last digits, which matters for how online play keeps two machines in step.
 
