@@ -107,16 +107,82 @@ htest("The AI puts an arm bar on a post-up, and takes it off as the shot starts"
   return `barred ${Math.round(100*barred/ticks)}% of the post-up; ${shots} shots out of it with no arm bar foul`;
 });
 
-htest("The AI against the AI, two on two: no reach-in fouls from a hand at rest", () => {
-  const g = GM.create({ seed: 6, rules: true, watch: true }); GM.setMates(g, true);
-  let reach = 0, stops = 0, phase = g.flow.phase;
-  for (let i = 0; i < 120*60*6; i++) {
-    GM.step(g, IDLE);
-    if (g.flow.phase !== phase && g.flow.phase === "dead") { stops++; if (g.flow.why === "Reach-in foul") reach++; }
-    phase = g.flow.phase;
+htest("The AI against the AI, two on two: it goes for the ball, some of it comes off, and only a swipe fouls", () => {
+  let goes = 0, swipes = 0, took = 0, reach = 0, atRest = 0, stops = 0;
+  for (const seed of [6, 7]) {
+    const g = GM.create({ seed, rules: true, watch: true }); GM.setMates(g, true);
+    let phase = g.flow.phase, was = false, ref = g.ref, going = false;
+    for (let i = 0; i < 120*60*6; i++) {
+      GM.step(g, IDLE);
+      if (g.D.reach && !going) goes++; going = !!g.D.reach;
+      if (g.D.swipeT >= 0 && !was) swipes++; was = g.D.swipeT >= 0;
+      if (g.ref !== ref && g.ref && /Stripped|Picked clean|Knocked loose/.test(g.ref.what)) took++; ref = g.ref;
+      if (g.flow.phase !== phase && g.flow.phase === "dead") { stops++; if (g.flow.why === "Reach-in foul") { reach++; if (!(g.D.swipeT >= 0)) atRest++; } }
+      phase = g.flow.phase;
+    }
   }
-  check(stops > 20 && reach === 0, `${reach} reach-ins in ${stops} stoppages`);
-  return `${stops} stoppages in 6 minutes, ${reach} reach-ins`;
+  check(goes >= 10 && swipes >= 6 && took >= 3, `went for it ${goes} times, ${swipes} swipes, ${took} came off`);
+  check(atRest === 0, `${atRest} of ${reach} reach-ins from a hand that wasn't swiping`);
+  check(reach < swipes/3, `${reach} reach-ins from ${swipes} swipes`);
+  return `12 minutes: went for it ${goes} times, ${swipes} swipes; the ball taken or knocked loose ${took} times, ${reach} reach-ins (all mid-swipe) in ${stops} stoppages`;
+});
+
+// The ball held in a triple threat 3.4 ft from the AI, which is a step past its arm's reach. gamble: the share of its
+// chances it goes for.
+function heldOut(gamble) {
+  const g = GM.create({ seed: 2, rules: true }); GM.setDefender(g, "rimOn", false); g.flow.grace = 0; g.params.gamble = gamble;
+  put(g.P, 25, 25); put(g.D, 25, 21.6); Object.assign(g.D, { hx: 25, hy: 22.45 });
+  GM.step(g, at(25, 20));
+  return g;
+}
+htest("The AI steps in and swipes at a ball held out in front of it; one ripped away as it comes leaves it beaten", () => {
+  // held out at it: it steps in, keeps its hand back, and swipes once the arm will get there
+  const take = heldOut(1), leave = heldOut(0), gap0 = Math.hypot(take.P.x - take.D.x, take.P.y - take.D.y);
+  let gap = 99, swung = -1;
+  for (let i = 0; i < 180 && take.flow.phase === "live"; i++) {
+    GM.step(take, at(take.D.x, take.D.y)); GM.step(leave, at(leave.D.x, leave.D.y));
+    if (take.D.swipeT >= 0 && swung < 0) { swung = i; gap = Math.hypot(take.P.x - take.D.x, take.P.y - take.D.y); }
+  }
+  check(swung >= 0 && gap < gap0 - 0.4 && take.ref && take.ref.what === "Stripped", `stepped from ${gap0.toFixed(2)} to ${gap.toFixed(2)} ft, then: ${take.ref && take.ref.what}`);
+  check(leave.D.swipeT < 0 && !leave.ref && leave.hold.state === "pivot", `at gamble 0 it lets it be: ${leave.ref && leave.ref.what}`);
+  // ripped away as it steps in, and a drive past it: against the same drive with the AI staying home
+  const rimGap = g => Math.hypot(g.D.x - RIM.x, g.D.y - RIM.y) - Math.hypot(g.P.x - RIM.x, g.P.y - RIM.y);
+  const drive = gamble => {
+    const g = heldOut(gamble);
+    for (let i = 0; i < 10; i++) GM.step(g, at(g.D.x, g.D.y));            // it starts its step in
+    GM.step(g, at(25, 30)); for (let i = 0; i < 6; i++) GM.step(g, at(30, 30));
+    GM.step(g, at(30, 30, { gather: true }));
+    let past = -99, swiped = false;
+    for (let i = 0; i < 120; i++) { GM.step(g, at(30, 22, i < 50 ? { r: true, u: true } : { u: true })); swiped = swiped || g.D.swipeT >= 0; past = Math.max(past, rimGap(g)); }
+    check(!g.ref, `nothing should have come of it: ${g.ref && g.ref.what}`);
+    return { past, swiped };
+  };
+  const whiff = drive(1), home = drive(0);
+  check(whiff.swiped && !home.swiped && whiff.past > 0 && whiff.past > home.past + 1, `nearer the rim than the defender: ${whiff.past.toFixed(2)} ft past a swipe, ${home.past.toFixed(2)} against it staying home`);
+  return `stepped in from ${gap0.toFixed(1)} to ${gap.toFixed(1)} ft and stripped it; ripped away and driven: ${whiff.past.toFixed(1)} ft past it, against ${home.past.toFixed(1)} with it staying home`;
+});
+
+htest("Every call says why: what was called, on whom, and the numbers behind it", () => {
+  const shove = posted();
+  for (let i = 0; i < 40; i++) GM.step(shove, [at(27, 19, { post: true }), at(shove.P.x, shove.P.y)]);
+  for (let i = 0; i < 40 && shove.flow.phase === "live"; i++) GM.step(shove, [at(27, 19, { post: true }), at(shove.P.x, shove.P.y + 2)]);
+  const r1 = shove.ref;
+  check(r1 && r1.what === "Push" && r1.by === shove.D.side && /straightened \d+\.\d+ ft/.test(r1.why), `push: ${JSON.stringify(r1)}`);
+  // a turnaround with the bar left on: the shooting foul says which kind
+  const up = posted();
+  for (let i = 0; i < 40; i++) GM.step(up, [at(27, 19, { post: true }), at(up.P.x, up.P.y)]);
+  for (let i = 0; i < 70; i++) GM.step(up, [at(RIM.x, RIM.y, { shot: i < 62, post: true }), at(up.P.x, up.P.y)]);
+  const r2 = up.ref;
+  check(r2 && r2.what === "Arm bar" && r2.why.length > 10, `arm bar: ${JSON.stringify(r2)}`);
+  // a ball knocked loose by a still hand
+  const g = GM.create({ seed: 11, rules: true }); GM.setDefender(g, "rimOn", false); g.params.sag = 3;
+  GM.step(g, { ...IDLE, gather: true });
+  for (let i = 0; i < 960 && !g.flow.loose && g.flow.phase === "live"; i++) GM.step(g, IDLE);
+  const r3 = g.ref;
+  check(r3 && r3.what === "Knocked loose" && /wasn't swiping/.test(r3.why), `knocked loose: ${JSON.stringify(r3)}`);
+  // a new game clears it
+  check(GM.create({ seed: 1 }).ref === null, "a new game starts with no call");
+  return [r1, r2, r3].map(r => `${r.what}: ${r.why}`).join(" | ");
 });
 
 htest("The same seed and the same swipes give the same game", () => {

@@ -92,6 +92,9 @@ aside section{padding-top:14px}
 aside section+section{border-top:1px solid var(--line);margin-top:14px}
 h2{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:600;font-size:1.25rem;margin:0 0 8px}
 .caption{color:var(--muted);font-size:.85rem;margin:8px 0 0}
+.callWhy{min-height:1.4em;margin:-4px 0 6px;font-size:.9rem;color:var(--muted);transition:opacity .4s}
+.callWhy strong{color:var(--ink)}
+.callWhy.old{opacity:.45}
 #inset{display:block;width:100%;max-width:300px;aspect-ratio:1;margin:0 auto}
 .result{display:flex;align-items:baseline;gap:10px;margin-bottom:6px}
 .result .big{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:700;font-size:2rem;line-height:1}
@@ -252,6 +255,7 @@ dialog .row{display:flex;gap:8px;margin-top:16px}
           <button id="again" type="button" hidden>Play again</button>
           <button id="newGame" type="button">New game</button>
         </div>
+        <p class="callWhy" id="callWhy" aria-live="polite"></p>
         <div class="court-box"><canvas id="court" tabindex="0" aria-label="Half court. Move with W A S D, aim with the mouse, press the mouse button to jump and let it go to shoot."></canvas></div>
         <p class="keys" id="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move · mouse aims, left button jumps and shoots · <kbd>Shift</kbd> dribble or gather (on defense: face the ball) · <kbd>Space</kbd> post up, screen, or box out · right button passes (on defense: swipe) · <kbd>Esc</kbd> menu</p>
         <p class="caption netStatus" id="netStatusGame" hidden></p>
@@ -362,7 +366,8 @@ dialog .row{display:flex;gap:8px;margin-top:16px}
         <div class="slider"><label for="stepUp">Rim protector steps up <output id="o-stepUp"></output></label><input id="stepUp" type="range" min="0" max="100" step="5" value="50"><div class="hint">How readily the big comes out to help, conceding the lane: at 50%, once you are level with your defender. 0% never, 100% always.</div></div>
         <div class="slider"><label for="sag">Guarding distance <output id="o-sag"></output></label><input id="sag" type="range" min="3" max="12" step="0.5" value="4.5"></div>
         <div class="slider"><label for="readMs">AI’s read of you <output id="o-readMs"></output></label><input id="readMs" type="range" min="120" max="400" step="10" value="260"><div class="hint">How old the defender’s picture of you is. The higher, the further a change of direction leaves it behind.</div></div>
-        <div class="slider"><label for="reachWait">AI reaches after <output id="o-reachWait"></output></label><input id="reachWait" type="range" min="0.4" max="4" step="0.1" value="1.8"><div class="hint">How long the ball has to be left open at the end of the defender’s reach before it goes for it. Right under its nose, a tenth of that.</div></div>
+        <div class="slider"><label for="gamble">AI gambles <output id="o-gamble"></output></label><input id="gamble" type="range" min="0" max="1" step="0.05" value="0.5"><div class="hint">The share of its chances the defender goes for: a crossover in front of it, a ball held out, a dribble left open, up to a step past its reach. Each one it takes is a steal, a reach-in, or nothing and a step out of place.</div></div>
+        <div class="slider"><label for="reachWait">AI reaches after <output id="o-reachWait"></output></label><input id="reachWait" type="range" min="0.4" max="4" step="0.1" value="1.8"><div class="hint">How long a dribble has to be left open at the end of the defender’s reach before it is a chance. Right under its nose, a tenth of that. A crossover or a ball held out is one at once.</div></div>
         <div class="slider"><label for="reachEvery">AI reaches again after <output id="o-reachEvery"></output></label><input id="reachEvery" type="range" min="1" max="6" step="0.5" value="3"><div class="hint">The wait between one reach and the next.</div></div>
         <div class="slider"><label for="react">AI sees a shot after <output id="o-react"></output></label><input id="react" type="range" min="100" max="500" step="10" value="250"><div class="hint">Also sets roughly when shot blockers leave their feet on a finish.</div></div>
     </section>
@@ -382,7 +387,7 @@ dialog .row{display:flex;gap:8px;margin-top:16px}
       <p><strong>Gather:</strong> press <kbd>Shift</kbd> to pick up your dribble. On the move you get two gather steps: each foot follows WASD until it plants (a ghost circle shows where it will land), so you can steer it mid-step. Changing direction on the second step is a euro; letting go of WASD on the second step is a jump stop. The cursor holds the ball on the steps: out to either side, tucked in, or between. It moves at hand speed, never behind your back, and a defender's hand that gets to it takes it unless your body is in the way. Jump whenever you want to go up. Gathered while stopped, your dribble is dead: the cursor holds the ball and turns your body around the pivot foot, and WASD moves your free foot. The first foot you move is the one on the ball’s side. You can’t dribble again until you shoot.</p>
       <p><strong>Passing (2 on 2):</strong> the right mouse button passes to wherever your cursor is, which is also where your ball hand already is, so the defense can see it coming. Tap for a chest pass, double click for a bounce pass, hold for a lob (the longer the hold, the higher it goes, thrown when you let go). The ball leaves a fifth of a second after the press; in the air it goes at once. A pass that goes near a defender can be knocked away, or picked off if they had time to see it. Off the ball you play your own player: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> moves, the left button jumps, and the right button calls for the ball. Caught standing, you are in a triple threat; caught on the move, you are on gather steps with your dribble still there (<kbd>Shift</kbd> puts it on the floor). Your own player has a ring under them.</p>
       <p><strong>Screens (2 on 2):</strong> off the ball, hold <kbd>Space</kbd> to set a screen: you plant wide, facing your cursor, and don't move until you let go. Set it beside your teammate's defender and the AI with the ball comes off your shoulder; its defender runs into you, and only goes round (over the top, or under you far from the basket) a moment later. Let go and roll to the rim, and call for it.</p>
-      <p><strong>On defense:</strong> when the other side has the ball you guard your own man, the handler or, 2 on 2, the other one; a ring shows which player is you. <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> moves, the cursor is your hand and the left button jumps. You face your cursor; hold <kbd>Shift</kbd> to face the ball instead and put your hand somewhere else, in a passing lane, say. Facing matters: you move at full speed forward and sliding, but backpedal slower; your hand only reaches in front of you; and you are hardest to move with your chest or back square to whoever runs into you. Turning takes a moment, so a crossover that turns you round costs you. Point the cursor at the handler for a hand up, which is what a contest reads; how far it is from you is how far you reach. Your hand is passive until you <strong>swipe</strong> with the right button: a passive hand never fouls, stops at the handler’s body, and knocks loose a ball that comes into it, a live ball anyone can have. A swipe that gets to the ball with nothing in the way takes it clean, but one that goes into their body or their off arm is a reach-in, and a swipe leaves you off balance for a moment, slower and easy to move, with a short wait before the next. Against a post-up, put your hand on their back: that is an <strong>arm bar</strong>, legal, holding them off at arm’s length, but your hand is down, not up to contest. Shoving them with it is a push, and leaving it on as they go up is a shooting foul. On a shot, a hand straight up in your own space is never a foul; one reached out over the shooter is. Stand in front of a drive and let them run into you for a charge. Once a shot is up, hold <kbd>Space</kbd> to box out: wide, your back to the nearest player on offense, shuffling to keep them behind you. It reads you, too: sag off and it shoots, crowd it and it drives or pump fakes, overplay one side and it crosses over, and a bigger body posts you up.</p>
+      <p><strong>On defense:</strong> when the other side has the ball you guard your own man, the handler or, 2 on 2, the other one; a ring shows which player is you. <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> moves, the cursor is your hand and the left button jumps. You face your cursor; hold <kbd>Shift</kbd> to face the ball instead and put your hand somewhere else, in a passing lane, say. Facing matters: you move at full speed forward and sliding, but backpedal slower; your hand only reaches in front of you; and you are hardest to move with your chest or back square to whoever runs into you. Turning takes a moment, so a crossover that turns you round costs you. Point the cursor at the handler for a hand up, which is what a contest reads; how far it is from you is how far you reach. Your hand is passive until you <strong>swipe</strong> with the right button: a passive hand never fouls, stops at the handler’s body, and knocks loose a ball that comes into it, a live ball anyone can have. A swipe that gets to the ball with nothing in the way takes it clean, but one that goes into their body or their off arm is a reach-in, and a swipe leaves you off balance for a moment, slower and easy to move, with a short wait before the next. The AI swipes too, at a crossover in front of it, a ball held out, or a dribble left open, stepping in for one a step away: rip the ball away or go by it as it comes, and it is the one left off balance. Every whistle, steal and knock-loose says what it was and why, just under the scoreboard. Against a post-up, put your hand on their back: that is an <strong>arm bar</strong>, legal, holding them off at arm’s length, but your hand is down, not up to contest. Shoving them with it is a push, and leaving it on as they go up is a shooting foul. On a shot, a hand straight up in your own space is never a foul; one reached out over the shooter is. Stand in front of a drive and let them run into you for a charge. Once a shot is up, hold <kbd>Space</kbd> to box out: wide, your back to the nearest player on offense, shuffling to keep them behind you. It reads you, too: sag off and it shoots, crowd it and it drives or pump fakes, overplay one side and it crosses over, and a bigger body posts you up.</p>
       <p><strong>Close in without driving,</strong> from about 4 to 8 ft, a set shot is part finish: aim and timing matter less the closer you are.</p>
     </div>
   </dialog>
@@ -1058,6 +1063,20 @@ function renderBoard() {
   $("bSide0").classList.toggle("has", fl.offense === 0); $("bSide1").classList.toggle("has", fl.offense === 1);
   $("bClock").textContent = clock; $("bWhat").textContent = what;
 }
+// What was called last, and why (the game's ref): bright for a few seconds, then faded until the next call.
+let callShown = "";
+function renderCall() {
+  const r = G.ref, el = $("callWhy");
+  const key = r ? `${r.t}|${G.simT - r.t > 4}` : "";
+  if (key === callShown) return;
+  callShown = key;
+  if (!r) { el.textContent = ""; return; }
+  const who = r.by === null || r.by === undefined ? "" : ` (${SIDES[r.by]})`;
+  el.innerHTML = "";
+  const b = document.createElement("strong"); b.textContent = r.what + who;
+  el.append(b, r.why ? `: ${r.why}` : "");
+  el.classList.toggle("old", G.simT - r.t > 4);
+}
 $("newGame").addEventListener("click", () => { GM.newGame(G); clearLast(); renderBoard(); });
 // Play again. On your own it is a new game. Online both players have to press it; then the host starts another
 // game on the same connection, and the side that lost has the ball first.
@@ -1122,7 +1141,7 @@ renderFrames();
 const fmt = {
   tAssist: v => `±${v} ms`, bonus: v => `${v}%`, fadeIn: v => `${(+v).toFixed(1)} in`, aAssist: v => `${v}%`, drift: v => `${(+v).toFixed(1)}×`,
   layupSpeed: v => `${(+v).toFixed(1)} ft/s`, stepUp: v => `${v}%`, sag: v => `${(+v).toFixed(1)} ft`,
-  readMs: v => `${v} ms`, reachWait: v => `${(+v).toFixed(1)} s`, reachEvery: v => `${(+v).toFixed(1)} s`,
+  readMs: v => `${v} ms`, gamble: v => `${Math.round(100*v)}%`, reachWait: v => `${(+v).toFixed(1)} s`, reachEvery: v => `${(+v).toFixed(1)} s`,
   react: v => `${v} ms`, passAssist: v => `${v}%`, aiMs: v => `±${v} ms`
 };
 for (const k of Object.keys(fmt)) {
@@ -1673,7 +1692,7 @@ function loop(now) {
   else if (paused()) owed = 0;                                          // offline, a menu or the first screen holds the game still
   else for (owed += dt; owed >= GM.TICK - 1e-9; owed -= GM.TICK) GM.step(G, tickInput());
   if (inGame()) {
-    syncPanels(); renderBoard();
+    syncPanels(); renderBoard(); renderCall();
     liveTimer -= dt; if (liveTimer <= 0) { refreshLive(); liveTimer = 0.08; }
     draw(); if (inset.clientWidth) drawInset();
   }
