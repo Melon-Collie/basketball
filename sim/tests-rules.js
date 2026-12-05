@@ -355,8 +355,9 @@ rtest("Dribbling the ball into a defender's hand loses it, and that ends the pos
   check(g.stats.to === 1 && g.simT > RULES.GRACE, `turnovers ${g.stats.to}, ${g.simT.toFixed(2)} s in`);
   run(g, RULES.DEAD_T + 0.05);
   check(g.flow.offense === 1, describe(g));
-  // standing off with the ball, the same defender never gets it
-  const h = game(11); run(h, 10);
+  // standing off with the ball, the same defender's hand at rest never gets it (one that goes for the ball: see
+  // tests-hands.js)
+  const h = game(11); h.params.gamble = 0; run(h, 10);
   check(h.stats.to === 0 && h.flow.why !== "Stolen", `left alone at a distance the ball should be safe: ${describe(h)}`);
   return `picked ${g.simT.toFixed(1)} s in`;
 });
