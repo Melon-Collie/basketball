@@ -42,8 +42,8 @@ function defender(kind) {
     if (kind !== 'soft' && s.up && dist < (kind === 'pressure' ? 4.5 : 5) && jumpCd <= 0) { i.shot = true; jumpCd = 1.2; }
     if (kind === 'pressure' && g.shot.state === 'idle') {
       reachT += GM.TICK;
-      if (reachT > 2.5 && dist < 3.5) {                      // a reach at the ball for a moment
-        const b = g.hold.state === 'none' ? GM.dribbleBallPos(g) : GM.heldBallPos(g); i.x = b.x; i.y = b.y;
+      if (reachT > 2.5 && dist < 3.5) {                      // a swipe at the ball for a moment (right click as it starts)
+        const b = g.hold.state === 'none' ? GM.dribbleBallPos(g) : GM.heldBallPos(g); i.x = b.x; i.y = b.y; i.pass = reachT < 2.5 + 2*GM.TICK;
         if (reachT > 2.8) reachT = 0;
       }
     }

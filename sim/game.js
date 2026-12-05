@@ -83,7 +83,9 @@ const C = {
   BODY_R: 0.75, ARM_HIT: 0.3, BOX_GAP: 1.75,   // BOX_GAP: how far in front of the shooter's center a defender boxing out stands       // a hand within this of the handler's center is on their body; within this of their off arm, on the arm
   REACH_V: 4,                       // ft/s: a hand that got there faster than this reached in. A hand that was already there did not
   HAND_OFF: 0.95,                   // the AI keeps its hand at least this far from the handler's center
-  HAND_V: 14, REACH_T: 0.25,        // the AI's reach for the ball: hand speed, and how long it stays out
+  HAND_V: 14, REACH_T: 0.25,        // the AI's reach for the ball: hand speed, and how long it stays out (a swipe, see The defender's hand)
+  BAR_R: 0.9, BAR_AI: 2.0, BAR_EXT: 2, SHOVE_D: 0.3, BAR_GRACE: 0.1, VERT_V: 2, OWN_R: 1.1,   // the arm bar (see The arm bar) and verticality (see Contact)
+  SWIPE_CD: 0.5, OFF_T: 0.3, OFF_K: 0.6, LOOSE_V: 12,   // after a swipe: the wait before another, how long they are off balance after it, their speed meanwhile; a ball knocked loose leaves the hand this fast
   OPEN_NEAR: 0.1,                   // a ball under the AI's nose needs to have been left open for only this share of the time one at the end of its reach does
   PULLUP_RESPECT: 0.75,             // how far the AI takes a standing handler in range for a shooter, 0 to 1. The same for everyone
   BAR_JUMPER: 3.15 + 15*0.052, BAR_FLOATER: 3.5 + 20*0.055,   // in: the shooter's own share of the scatter, as the readout's bar draws it
@@ -134,7 +136,7 @@ function makeDef(x, y, side, main) { return { x, y, vx: 0, vy: 0, hand: 0, h: 0,
 function makeOff(x, y, side, main) { return { x, y, vx: 0, vy: 0, h: 0, jumpT: -1, land: 0, up: -1, v0x: 0, v0y: 0, lift: 1, side, main, ...STANCE() }; }
 // facing and stance, on every body from the start (a copy of the game keeps its keys in the same order): fa, the way it
 // faces, or null for none of its own (see Facing); a screen or a box-out, and how long it has been set; going round a screen
-function STANCE() { return { fa: null, wide: false, boxing: false, screen: false, screenT: 0, scrT: 0, way: 0 }; }
+function STANCE() { return { fa: null, wide: false, boxing: false, screen: false, screenT: 0, scrT: 0, way: 0, swipeT: -1, swipeCd: 0, offT: 0, wantR: 0, bar: false, barL: 0, barPush: 0, barWant: false }; }
 function create(opts = {}) {
   const game = {
     tick: 0,                                                 // steps taken
@@ -176,7 +178,7 @@ function create(opts = {}) {
     mouse: { x: 25, y: 5.25 },                               // the cursor, in court coordinates
     carry: null,                                             // the ball hand on gather steps and in the air: { x, y }, ft from the body's center
     keys: { u: false, d: false, l: false, r: false, post: false },   // movement keys held, and the post stance (Space)
-    shot: { state: "idle", kind: "jumper", t: 0, gatherSpeed: 0, vPerpG: 0, gx: 0, gy: 0, note: "", cooldown: 0, finish: false, quick: false, line: 520, avx: 0, avy: 0, bump: 0 },
+    shot: { state: "idle", kind: "jumper", t: 0, gatherSpeed: 0, vPerpG: 0, gx: 0, gy: 0, note: "", cooldown: 0, finish: false, quick: false, line: 520, avx: 0, avy: 0, bump: 0, barFoul: false },
     ball: null,                                              // the ball in flight, or null while it is in the handler's hands
     drib: { phase: 0, period: 400, side: 1, from: { x: 0.9, y: 0 }, to: { x: 0.9, y: 0 }, len: 0.9,
             top: 3, hold: 0, crossing: false, lastMove: "",
@@ -574,10 +576,15 @@ function nameOf(s, dunk, upMs) {
 
 // ---------- Contact ----------
 // A shooting foul is contact, worked out at the release from where the defenders and their arms are:
+//   "Arm bar"                an arm bar still on them after they left the floor (see The arm bar)
 //   "Ran into the shooter"   a defender right on them and still coming
-//   "On the arm"             a raised hand that is on the shooter's arms and not out where the ball is
+//   "On the arm"             a raised hand on the shooter's arms that came across onto them, faster than VERT_V, came
+//                            down onto them in a jump, or was reached out of the defender's own space (further than
+//                            OWN_R from them) over the shooter. Verticality: a hand in the defender's own space, going
+//                            straight up or held there, is no foul, even if the shooter jumps into it
 // hs: the defenders' arms as numbers (handSpecs). Returns what the foul was, or null.
 function shotFoul(hs) {
+  if (shot.barFoul) return "Arm bar";
   for (const d of defenders()) {
     const dx = P.x - d.x, dy = P.y - d.y, dist = Math.hypot(dx, dy) || 1;
     if (dist <= C.CONTACT_R && (d.vx*dx + d.vy*dy)/dist > C.FOUL_V) return "Ran into the shooter";
@@ -588,9 +595,11 @@ function shotFoul(hs) {
     // carries its momentum, and flying into a hand that was already there is not the hand's doing.
     const dx = P.x - a.hx, dy = P.y - a.hy, dl = Math.hypot(dx, dy) || 1, d = defenders()[a.i];
     const hand = ((d.hvx ?? a.vx)*dx + (d.hvy ?? a.vy)*dy)/dl, shooter = -(P.vx*dx + P.vy*dy)/dl;   // how fast each is closing on the other
-    if (dl < C.ARM_FOUL_R && hand >= shooter - 0.5) return "On the arm";
+    const across = hand > C.VERT_V && hand >= shooter - 0.5, down = d.jumpT >= 0.25;   // coming at them, or coming down on them
+    const over = Math.hypot(a.hx - a.sx, a.hy - a.sy) > C.OWN_R*(d.reachK || 1);   // reached out of their own space, over the shooter
+    if (dl < C.ARM_FOUL_R && (across || down || over)) return "On the arm";
     // and where the hand is carried in the next moment, against where the shooter is now
-    for (const t of [0.05, 0.1]) if (Math.hypot(a.hx + a.vx*t - P.x, a.hy + a.vy*t - P.y) < C.ARM_FOUL_R) return "On the arm";
+    if (across) for (const t of [0.05, 0.1]) if (Math.hypot(a.hx + a.vx*t - P.x, a.hy + a.vy*t - P.y) < C.ARM_FOUL_R) return "On the arm";
   }
   return null;
 }
@@ -1130,7 +1139,7 @@ function aiFace(d, tx, ty, watch, dt, boxing = null) {
 
 function stepToward(def, tx, ty, maxS, acc, dt) {
   const dx = tx - def.x, dy = ty - def.y, dd = Math.hypot(dx, dy);
-  const want = Math.min(maxS*def.speedK*facingK(def, dx, dy), dd*4);   // maxS and acc are for the anchor (the rim protector's, for a big): the body scales them; backpedalling is slower
+  const want = Math.min(maxS*def.speedK*facingK(def, dx, dy)*(def.offT > 0 ? C.OFF_K : 1), dd*4);   // maxS and acc are for the anchor (the rim protector's, for a big): the body scales them; backpedalling is slower
   const wx = dd ? dx/dd*want : 0, wy = dd ? dy/dd*want : 0;
   def.wx = wx; def.wy = wy;                                           // where it wants to go, for contact
   const ex = wx - def.vx, ey = wy - def.vy, el = Math.hypot(ex, ey), st = acc*def.accK*dt;
@@ -1160,7 +1169,7 @@ function moveDef(def, dt) {
 const massOf = b => b.m || C.MASS;
 const bodyR = b => (b.r || (b.rim ? C.BODY.R : C.BODY.P))*(b.wide ? C.WIDE : 1);   // a screen or a box-out is a wider stance
 const airborne = b => b === P ? (P.up >= 0 && P.up*1000 >= C.LOAD) || P.jumpT >= 0 : b.jumpT >= 0;
-const plantedness = (b, v) => airborne(b) ? 0 : clamp(1 - Math.hypot(v.x, v.y)/C.BRACE_V, 0, 1);
+const plantedness = (b, v) => airborne(b) || b.offT > 0 ? 0 : clamp(1 - Math.hypot(v.x, v.y)/C.BRACE_V, 0, 1);   // off balance after a swipe: no brace
 // v0: each body's velocity as the tick began
 function contacts(dt, v0) {
   const bodies = [P, ...(params.mateOn ? [T] : []), ...defenders()];
@@ -1170,7 +1179,8 @@ function contacts(dt, v0) {
   if (hd < C.KEEP_OUT) { P.x = HOOP.x + hx/(hd || 1)*C.KEEP_OUT; P.y = HOOP.y + (hd ? hy/hd : 1)*C.KEEP_OUT; }
 }
 function meet(A, B, dt, v0) {
-  const sep = bodyR(A) + bodyR(B), dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy);
+  const barred = D.bar && ((A === P && B === D) || (A === D && B === P));   // an arm bar holds them at its length
+  const sep = barred ? Math.max(bodyR(A) + bodyR(B), D.barL) : bodyR(A) + bodyR(B), dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy);
   if (d >= sep) return;
   const nx = d > 1e-9 ? dx/d : 1, ny = d > 1e-9 ? dy/d : 0;                // from A to B; everything below is along it
   const a0 = v0.get(A), b0 = v0.get(B), along = v => v.x*nx + v.y*ny;
@@ -1309,11 +1319,13 @@ function update(dt) {
       if (d.jumpT >= 0.5) { d.jumpT = -1; d.h = 0; d.land = 0.45; } else d.h = Math.sin(Math.PI*d.jumpT/0.5);
     }
     if (d.land > 0) d.land -= dt;
+    swipeTick(d, dt);
   }
   if (params.defOn && !still && isHuman(D)) playerDefender(D, dt);
   else if (params.defOn && !still) {
     const f = frame(P);
     let tx, ty, maxS, acc, boxing = null;
+    D.barWant = false;
     if (sawLoose) { const c = readLanding(); tx = c.x; ty = c.y; maxS = C.CLOSE_SPEED; acc = C.CLOSE_ACC; }   // go and get it
     else if (fl.on && (loose || (perceived(react) || {}).gone)) { const c = boxOut(); tx = c.x; ty = c.y; maxS = C.CLOSE_SPEED; acc = C.CLOSE_ACC; boxing = P; }
     else if (reacted) { tx = P.x + f.u.x*1.8; ty = P.y + f.u.y*1.8; maxS = C.CLOSE_SPEED; acc = C.CLOSE_ACC; }
@@ -1321,8 +1333,12 @@ function update(dt) {
       // posted up: get behind them, between them and the rim, into their back, and hold. Touching them it feels where
       // they are; off them it goes by where it saw them a reaction time ago, so when they spin out of it, it is still
       // leaning on where they were
-      const touching = Math.hypot(D.x - P.x, D.y - P.y) < bodyR(P) + bodyR(D) + 0.15;
-      const c = postDefense(touching ? P : perceived(defLag())); tx = c.x; ty = c.y; maxS = C.DSPEED; acc = C.DACC; D.threat = 0.3;
+      // With its hand on their back, an arm bar, it stands off at the arm's length and feels them through it.
+      const touching = D.bar || Math.hypot(D.x - P.x, D.y - P.y) < bodyR(P) + bodyR(D) + 0.15;
+      // the hand on their back as they come, the arm bent to where they are, then its feet take it back to the arm's
+      // length; it feels them start a shot, and takes the hand off
+      D.barWant = P.up < 0 && shot.state === "idle";
+      const c = postDefense(touching ? P : perceived(defLag()), D.barWant ? C.BAR_AI - 0.1 : C.BOX_GAP - 0.1); tx = c.x; ty = c.y; maxS = C.DSPEED; acc = C.DACC; D.threat = 0.3;
     } else {
       // act on what they saw `lag` ago, extrapolated forward: a sudden change leaves them guessing wrong
       const lag = defLag(), s0 = perceived(lag) || { x: P.x, y: P.y, vx: 0, vy: 0, side: drib.side, threat: 0 };
@@ -1385,12 +1401,13 @@ function update(dt) {
     R.hand = clamp(R.hand + clamp((handUp ? 1 : 0) - R.hand, -dt/0.15, dt/0.15), 0, 1);
     aiHand(R, dt, false);
   }
+  armBar(dt);
   contacts(dt, v0);
 
   tickBall(dt);
   if (g.ball && g.ball.phase === "pass" && inPlay()) passFlight();
   if (fl.on && inPlay()) {
-    if (fl.loose) { if (fl.looseFrom === "pass" && fl.phase === "live") fl.clock -= dt; looseTick(); }
+    if (fl.loose) { if ((fl.looseFrom === "pass" || fl.looseFrom === "steal") && fl.phase === "live") fl.clock -= dt; looseTick(); }
     else if (fl.phase === "live" && shot.state !== "flight") {       // the clock runs until the shot is in the air
       fl.clock -= dt; if (fl.grace > 0) fl.grace -= dt;
       laneTick(dt);
@@ -1436,14 +1453,32 @@ function tickBall(dt) {
 // ---------- The defender's hand ----------
 // Every defender has one hand, at (hx, hy), moving at (hvx, hvy). A player's is where their cursor puts it. The AI's
 // rests toward the handler, held off their body, and goes for the ball when it has seen it left open.
-// What the hand meets decides what happens, for the AI and a player alike:
-//   the ball, with nothing in the way        a steal
-//   the handler's off arm, or their body     a reach-in foul, if the hand was moving into them. A hand that was
-//                                            already there, which the handler ran into, is no foul
+// A hand is passive unless it is swiping: a player's right click, or the AI going for the ball. What it meets decides
+// what happens, for the AI and a player alike:
+//   the ball, with nothing in the way        swiping, a steal; passive, the ball is knocked loose, a live ball
+//   the handler's off arm, or their body     swiping, a reach-in foul if the hand was moving into them (one that was
+//                                            already there, which the handler ran into, is no foul); passive, nothing,
+//                                            and the hand stops at their body
+// A swipe lasts REACH_T, and leaves the defender off balance until OFF_T after it: slower (OFF_K), and with no brace.
+const swiping = d => d.swipeT >= 0;
+function swipe(d) {
+  if (swiping(d) || d.swipeCd > 0) return;
+  d.swipeT = 0; d.offT = C.REACH_T + C.OFF_T;
+}
+function swipeTick(d, dt) {
+  if (d.offT > 0) d.offT -= dt;
+  if (d.swipeCd > 0) d.swipeCd -= dt;
+  if (swiping(d) && (d.swipeT += dt) >= C.REACH_T) { d.swipeT = -1; d.swipeCd = C.SWIPE_CD; }
+}
 function setHand(d, x, y, dt) {
   if (d.fa !== null) {                                                 // only in front: no further round than REACH_A
     const dx = x - d.x, dy = y - d.y, dl = Math.hypot(dx, dy), off = angDiff(Math.atan2(dy, dx), d.fa);
     if (dl > 0.3 && Math.abs(off) > C.REACH_A) { const a = d.fa + Math.sign(off)*C.REACH_A; x = d.x + Math.cos(a)*dl; y = d.y + Math.sin(a)*dl; }
+  }
+  d.wantR = Math.hypot(x - d.x, y - d.y);                              // how far out the arm is trying to be, before the handler's body stops it
+  if (!swiping(d) && shot.state === "idle" && d !== P) {              // a passive hand stops at the handler's body
+    const ox = x - P.x, oy = y - P.y, ol = Math.hypot(ox, oy), r = C.BODY_R + 0.05;
+    if (ol < r) { const ux = ol > 1e-6 ? ox/ol : (d.x - P.x)/(Math.hypot(d.x - P.x, d.y - P.y) || 1), uy = ol > 1e-6 ? oy/ol : (d.y - P.y)/(Math.hypot(d.x - P.x, d.y - P.y) || 1); x = P.x + ux*r; y = P.y + uy*r; }
   }
   const was = d.hx === undefined ? { x, y } : { x: d.hx, y: d.hy };
   d.hx = x; d.hy = y; d.hvx = (x - was.x)/dt; d.hvy = (y - was.y)/dt;
@@ -1478,8 +1513,11 @@ function aiHand(d, dt, reaches) {
     }
     d.openT = open ? (d.openT || 0) + dt : 0;
     if (open && d.openT >= params.reachWait*(C.OPEN_NEAR + (1 - C.OPEN_NEAR)*clamp((far - 1)/1.15, 0, 1)))
-      { d.reach = { t: 0, x: was.bx + (P.x - was.x), y: was.by + (P.y - was.y) }; d.openT = 0; }
+      { d.reach = { t: 0, x: was.bx + (P.x - was.x), y: was.by + (P.y - was.y) }; d.openT = 0; swipe(d); }
   } else d.openT = 0;
+  if (d === D && d.barWant && !d.reach && shot.state === "idle") {    // against a post-up: the hand on their back
+    const w = Math.min(C.BAR_AI - C.BODY_R - 0.05, 1.6*d.reachK, Math.max(0.85, dist - C.BODY_R)); gx = d.x + tx/dist*w; gy = d.y + ty/dist*w;
+  }
   // the hand travels; it doesn't jump
   const hx = d.hx === undefined ? gx : d.hx, hy = d.hy === undefined ? gy : d.hy, mx = gx - hx, my = gy - hy, ml = Math.hypot(mx, my), go = C.HAND_V*dt;
   setHand(d, ml <= go ? gx : hx + mx/ml*go, ml <= go ? gy : hy + my/ml*go, dt);
@@ -1496,7 +1534,8 @@ function handOnHandler() {
   if (shot.state !== "idle" || !ballFree() || !graceOver()) return;
   const b = hold.state === "none" ? dribbleBallPos() : heldBallPos();
   if (Math.hypot(D.hx - b.x, D.hy - b.y) < C.STEAL_R && armBarFactor(b.x, b.y) === 1 && !shielded(b))
-    return turnover(hold.state === "none" ? "Picked clean" : "Stripped");
+    return swiping(D) ? turnover(hold.state === "none" ? "Picked clean" : "Stripped") : knockLoose(D, b);
+  if (!swiping(D)) return;                                             // a passive hand fouls nobody
   // what else is there to hit: their body, or the arm they are holding out to guard the ball
   let hit = Math.hypot(D.hx - P.x, D.hy - P.y) < C.BODY_R ? { x: P.x, y: P.y } : null;
   const hp = hit ? null : handPositions();
@@ -1508,6 +1547,39 @@ function handOnHandler() {
   if (!hit || D.foulT > 0) return;
   const dx = hit.x - D.hx, dy = hit.y - D.hy, dl = Math.hypot(dx, dy) || 1, into = dl < 1e-6 ? Math.hypot(D.hvx, D.hvy) : (D.hvx*dx + D.hvy*dy)/dl;
   if (into > C.REACH_V) foulCall("Reach-in foul", "keep");
+}
+// ---------- The arm bar ----------
+// A passive hand on the back of a posted-up handler is an arm bar: legal. It holds them off at the arm's length, which
+// can grow no faster than BAR_EXT, and the hand is down: it is not up to contest. It is a push if the arm straightens
+// more than SHOVE_D against them (pressed together, less what it gives back), and a shooting foul if it is still on
+// them BAR_GRACE after they leave the floor.
+function armBar(dt) {
+  const was = D.bar; D.bar = false;
+  if (shot.state !== "shooting") shot.barFoul = false;
+  if (!params.defOn || swiping(D) || D.hx === undefined || airborne(D)) return;
+  const post = drib.post && shot.state === "idle" && ballFree() && hold.state === "none", carried = was && shot.state === "shooting";
+  const hx = D.hx - P.x, hy = D.hy - P.y;
+  if (!(post || carried) || Math.hypot(hx, hy) > C.BAR_R || hx*(D.x - P.x) + hy*(D.y - P.y) <= 0) return;
+  const s = Math.hypot(D.x - P.x, D.y - P.y), want = D.wantR + C.BODY_R + 0.05, body = bodyR(P) + bodyR(D);
+  D.bar = true; D.hand = 0;
+  const L = was ? clamp(want, body, D.barL + C.BAR_EXT*dt) : clamp(Math.min(want, s), body, want);
+  const pushed = was && L > D.barL && s <= D.barL + 0.02;               // straightening the arm while pressed against them
+  D.barPush = was ? Math.max(0, D.barPush + (pushed ? L - D.barL : -0.5*dt)) : 0; D.barL = L;
+  if (carried && P.up*1000 >= C.LOAD + C.BAR_GRACE*1000) shot.barFoul = true;
+  if (post && D.barPush > C.SHOVE_D && !(D.foulT > 0)) foulCall("Push", "keep");
+}
+// A passive hand on the ball: it comes off the hand the way the hand met it, and anyone can have it. The clock runs on.
+// In the shot lab it bounces away and comes back, as a steal does.
+function knockLoose(d, b) {
+  const hx = b.x - d.hx, hy = b.y - d.hy, hl = Math.hypot(hx, hy), ux = hl > 1e-6 ? hx/hl : (b.x - d.x)/(Math.hypot(b.x - d.x, b.y - d.y) || 1), uy = hl > 1e-6 ? hy/hl : (b.y - d.y)/(Math.hypot(b.x - d.x, b.y - d.y) || 1);
+  g.fx.push({ kind: "text", text: "Knocked loose", t: 0, x: P.x, y: P.y });
+  drib.lastMove = "Knocked loose"; g.statsSeq++; g.pass = null; hold.state = "none"; shot.cooldown = 0.5;
+  if (!g.flow.on) { stats.to++; g.ball = { phase: "bounce", t: 0, bx: b.x, by: b.y, vx: ux*C.LOOSE_V + P.vx*0.5, vy: uy*C.LOOSE_V + P.vy*0.5 }; return; }   // lost, and back
+  const fl = flyBall({ x: b.x, y: b.y, z: Math.max(b.z || 2, BALL_R) }, { x: ux*C.LOOSE_V + P.vx*0.5, y: uy*C.LOOSE_V + P.vy*0.5, z: 3 }, false);
+  fixed.add(fl.pts);
+  g.ball = { phase: "path", kind: "tipped", t: 0, path: fl.pts, endT: fl.endT, landT: fl.landT, arriveT: 0, to: null, from: { x: b.x, y: b.y },
+             toucher: d === D ? "D" : "R", touchT: 0, announced: true, made: false, hitT: 0, decideT: 0 };
+  Object.assign(g.flow, { loose: true, looseT: 0, lastTouch: "d", looseFrom: "steal" });
 }
 // A foul away from a shot: the whistle, and the ball stays with or goes to whoever was fouled. With the rules off
 // it is only called out.
@@ -1535,7 +1607,7 @@ function playerDefender(D, dt) {
   else if (Math.hypot(i.x - D.x, i.y - D.y) > 0.6) faceTick(D, angTo(D, i.x, i.y), dt);
   if (D.jumpT < 0) {                                                   // no steering in the air
     const ax = (i.r ? 1 : 0) - (i.l ? 1 : 0), ay = (i.d ? 1 : 0) - (i.u ? 1 : 0), al = Math.hypot(ax, ay) || 1;
-    const top = C.DEF_SPEED*D.speedK*facingK(D, ax, ay)*(box ? C.BOX_SPEED : 1), ex = ax/al*top - D.vx, ey = ay/al*top - D.vy, el = Math.hypot(ex, ey), st = C.DEF_ACC*D.accK*dt;
+    const top = C.DEF_SPEED*D.speedK*facingK(D, ax, ay)*(box ? C.BOX_SPEED : 1)*(D.offT > 0 ? C.OFF_K : 1), ex = ax/al*top - D.vx, ey = ay/al*top - D.vy, el = Math.hypot(ex, ey), st = C.DEF_ACC*D.accK*dt;
     D.wx = ax/al*top; D.wy = ay/al*top;
     if (el <= st) { D.vx += ex; D.vy += ey; } else { D.vx += ex/el*st; D.vy += ey/el*st; }
   }
@@ -2247,8 +2319,8 @@ function readLanding() {
 }
 // Against a post-up: on the line from the rim to the handler, in contact with their back, leaning in a little. Pressed
 // together, wanting to be no further back than that is holding ground (see Bodies meeting).
-function postDefense(at) {
-  const nx0 = at.x - HOOP.x, ny0 = at.y - HOOP.y, dP = Math.hypot(nx0, ny0) || 1, k = Math.max(2.5, dP - C.BOX_GAP + 0.1);
+function postDefense(at, gap = C.BOX_GAP - 0.1) {
+  const nx0 = at.x - HOOP.x, ny0 = at.y - HOOP.y, dP = Math.hypot(nx0, ny0) || 1, k = Math.max(2.5, dP - gap);
   return { x: HOOP.x + nx0/dP*k, y: HOOP.y + ny0/dP*k };
 }
 // Where a loose ball can first be caught: the spot it comes down to reaching height, or where it is now.
@@ -2286,7 +2358,7 @@ function looseTick() {
   if (!best) return;
   if (best.body === P || best.body === T) {                            // the offense has it back: play on, with a fresh clock after a shot
     if (best.body === T) { swapBodies(P, T); swapBodies(D, R); seen.length = 0; g.trailT.length = 0; }
-    const pass = fl.looseFrom === "pass";
+    const pass = fl.looseFrom === "pass" || fl.looseFrom === "steal";
     fl.loose = false; if (!pass) fl.clock = RULES.SHOT_CLOCK; g.ball = null; shot.cooldown = 0.25; R.mode = null; D.mode = null;
     Object.assign(g.ao, aoFresh()); g.aiPrev = { shot: false, gather: false, pass: false };
     tripleThreat();                                                    // caught, not dribbled: the dribble is still there
@@ -2295,7 +2367,8 @@ function looseTick() {
     g.fx.push({ kind: "text", text: drib.lastMove, t: 0, x: P.x, y: P.y });
   } else {
     g.fx.push({ kind: "text", text: "Rebound", t: 0, x: best.body.x, y: best.body.y });
-    whistle(fl.lastTouch === "d" ? "Block recovered" : "Defensive rebound", "change");
+    if (fl.looseFrom === "steal") { stats.to++; whistle("Stolen", "change"); }
+    else whistle(fl.lastTouch === "d" ? "Block recovered" : "Defensive rebound", "change");
   }
 }
 // Two against two, a new possession: the side with the ball's own player has it, and each defender has their man.
@@ -2448,6 +2521,7 @@ function step(input) {
                              face: !!def.gather, post: live && !!def.post });   // Shift: face the ball; Space: box out
     const mineD = isHuman(D) ? D : params.mateOn && isHuman(R) ? R : null;
     if (mineD && live && dNow.shot && !dWas.shot) defenderJump(mineD);
+    if (mineD && live && dNow.pass && !dWas.pass) swipe(mineD);       // the right button: a swipe (see The defender's hand)
     g.prev[1 - side] = dNow;
   }
   g.tick++;
