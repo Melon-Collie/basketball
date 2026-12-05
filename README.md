@@ -22,7 +22,7 @@ Two people can play each other, 1 on 1 or 2 on 2 with an AI teammate each, by pi
   - `calibrate.js`: solves the noise settings against the design targets and writes `calibration.js`.
   - `calibration.js`: the generated settings, applied to the noise model when the prototype loads.
   - `measure.js`: reports make and block rates with defenders' hands in the simulation.
-  - `tests.js`, `tests-launch.js`, `tests-situation.js`, `tests-game.js`, `tests-rules.js`, `tests-rollback.js`, `tests-frame.js`, `tests-pass.js`, `tests-aio.js`, `tests-team.js`, `tests-screen.js`: physics tests, the launch continuity check, the situation rules, the game played from scripted input, the rules of a game, two-player play, frames, passing in the two against two, the AI with the ball, two against two with the AI, and facing, screens and boxing out.
+  - `tests.js`, `tests-launch.js`, `tests-situation.js`, `tests-game.js`, `tests-rules.js`, `tests-rollback.js`, `tests-frame.js`, `tests-pass.js`, `tests-aio.js`, `tests-team.js`, `tests-screen.js`, `tests-hands.js`: physics tests, the launch continuity check, the situation rules, the game played from scripted input, the rules of a game, two-player play, frames, passing in the two against two, the AI with the ball, two against two with the AI, facing, screens and boxing out, and the defender's hand (swipes, the arm bar, fouls).
 
 ## Running the simulation
 
@@ -66,6 +66,10 @@ node sim/tests-team.js
 
 ```bash
 node sim/tests-screen.js
+```
+
+```bash
+node sim/tests-hands.js
 ```
 
 The AI with the ball against scripted defenders, possession by possession (`--why` says why it took each shot, `--frames big,guard` gives it a big against your guard):
@@ -171,7 +175,9 @@ Mouse and keyboard:
 - **Shift** gathers the ball again, and that is the end of your dribble. On the move it gives you two gather steps, steered with **WASD**: step the second one sideways for a euro.
 - On the gather steps **the cursor holds the ball**: out to either side, tucked in, or anywhere between. It moves at hand speed, so swinging it across takes a moment, and never behind your back. Keep it away from the defender's hand: one that gets to it takes it, unless your body is in the way. The defenders read your steps a reaction time late, so a euro goes where they saw nothing coming.
 
-On defense, in an online game: **WASD** moves, the **cursor** is your hand (point it at the ball handler to contest, get it onto the ball to take it), and **pressing the left mouse button** jumps. Your arm is one length: with the cursor close to your body the hand goes straight up, as high as you can reach; further away it reaches out toward the ball, and lower.
+On defense, in an online game: **WASD** moves, the **cursor** is your hand (point it at the ball handler to contest, swipe it onto the ball with the right button to take it), and **pressing the left mouse button** jumps. Your arm is one length: with the cursor close to your body the hand goes straight up, as high as you can reach; further away it reaches out toward the ball, and lower.
+
+Your hand is passive until you **swipe** with the **right button**. A passive hand never fouls: it stops at the handler's body, and a ball that comes into it is knocked loose, a live ball anyone can have. A swipe takes the ball clean, but into their body or off arm it is a reach-in, and it leaves you off balance for a moment, slower and easy to move. Against a post-up, put your cursor on their back for an **arm bar**: legal, it holds them off at arm's length, but your hand is down, not up to contest. Shove them with it and it's a push; leave it on as they go up and it's a shooting foul. On a shot, a hand straight up in your own space is never a foul; one reached out over the shooter is.
 
 On defense you face your **cursor**, or the ball while you hold **Shift**, so you can face-guard a man or turn to see the ball. Facing costs: you slide and run forward at full speed but backpedal slower, your hand only reaches round in front of you, and you are hard to move only when square to whoever runs into you. Turning takes about a third of a second for a half turn, and none in the air.
 

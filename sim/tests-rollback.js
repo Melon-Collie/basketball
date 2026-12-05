@@ -73,14 +73,17 @@ ltest("The side without the ball controls the on-ball defender: WASD moves, the 
   return `moved ${moved.toFixed(1)} ft in half a second`;
 });
 
-ltest("A hand on the ball takes it, but not through the handler's body or inside the check-ball grace", () => {
-  // the handler dribbles out to their right; the defender either stays in front and reaches across, or comes round to the ball
+ltest("A swipe at the ball takes it, but not through the handler's body or inside the check-ball grace", () => {
+  // the handler dribbles out to their right; the defender either stays in front and reaches across, or comes round to the
+  // ball, the cursor on it, swiping (right click) whenever the hand is within 2 ft of it
   const reach = side => {
     const g = GM.create({ seed: 2, rules: true, duo: true });
     GM.step(g, [{ ...idle(g.P.x + 6, g.P.y), gather: true }, idle(g.D.x, g.D.y)]);    // the handler puts it on the floor
     for (let i = 0; i < 600; i++) {
       const b = GM.dribbleBallPos(g), goal = side ? { x: g.P.x + 2.7, y: g.P.y } : { x: g.P.x, y: g.P.y - 2.4 }, dx = goal.x - g.D.x, dy = goal.y - g.D.y;
-      GM.step(g, [idle(g.P.x + 6, g.P.y), { ...idle(b.x, b.y), r: dx > 0.2, l: dx < -0.2, d: dy > 0.2, u: dy < -0.2 }]);
+      const ready = !(g.D.swipeCd > 0), near = ready && g.D.hx !== undefined && Math.hypot(g.D.hx - b.x, g.D.hy - b.y) < 2 && g.tick % 2 === 0;
+      const aim = ready ? b : { x: g.D.x, y: g.D.y };                 // waiting out the cooldown, the hand in by the body
+      GM.step(g, [idle(g.P.x + 6, g.P.y), { ...idle(aim.x, aim.y), r: dx > 0.2, l: dx < -0.2, d: dy > 0.2, u: dy < -0.2, pass: near }]);
       if (g.flow.phase === "dead") return { g, at: i/120 };
     }
     return { g, at: -1 };
@@ -136,7 +139,7 @@ ltest("The defender who gets a hand to a shot has to wait a moment before they c
   return `touched ${b.touchT.toFixed(2)} s into the flight, held no sooner than ${at.toFixed(2)} s`;
 });
 
-ltest("Reaching in is a foul: a hand that goes into the handler's body is whistled, one that was already there is not", () => {
+ltest("A swipe into the handler's body is a reach-in foul; the same hand without a swipe, or one already there, is not", () => {
   // the defender is right up on a handler who keeps the ball away on the far side
   const setup = () => {
     const g = GM.create({ seed: 6, rules: true, duo: true });
@@ -147,7 +150,11 @@ ltest("Reaching in is a foul: a hand that goes into the handler's body is whistl
   const reach = setup();
   for (let i = 0; i < 30; i++) GM.step(reach, [away(reach), near(reach)]);          // hand up beside their own body: nothing
   check(reach.flow.phase === "live", `standing close with the hand in should be fine: ${reach.flow.phase}, "${reach.flow.why}"`);
-  GM.step(reach, [away(reach), through(reach)]);                                     // then a stab through the handler at the ball
+  const passive = setup();
+  for (let i = 0; i < 30; i++) GM.step(passive, [away(passive), near(passive)]);
+  for (let i = 0; i < 10; i++) GM.step(passive, [away(passive), through(passive)]);   // the hand through them without a swipe: it stops at their body
+  check(passive.flow.phase === "live", `a passive hand is never a reach-in: ${passive.flow.phase}, "${passive.flow.why}"`);
+  GM.step(reach, [away(reach), { ...through(reach), pass: true }]);                  // then a swipe through the handler at the ball
   check(reach.flow.phase === "dead" && reach.flow.why === "Reach-in foul" && reach.flow.next === "keep", `expected a reach-in foul: ${reach.flow.phase}, "${reach.flow.why}"`);
   for (let i = 0; i < Math.round((GM.RULES.DEAD_T + 0.05)/GM.TICK); i++) GM.step(reach, [away(reach), near(reach)]);
   check(reach.flow.phase === "live" && reach.flow.offense === 0 && reach.flow.clock > GM.RULES.SHOT_CLOCK - 0.1 && reach.stats.to === 0, "the offense should keep the ball, from the top, with a fresh clock");
@@ -158,11 +165,11 @@ ltest("Reaching in is a foul: a hand that goes into the handler's body is whistl
   for (let i = 0; i < 60; i++) GM.step(still, [away(still), out(still)]);
   for (let i = 0; i < 90 && still.flow.phase === "live"; i++) GM.step(still, [{ ...away(still), u: true }, out(still)]);
   const gap = Math.hypot(still.D.hx - still.P.x, still.D.hy - still.P.y);
-  check(still.flow.phase === "live" && gap < GM.C.BODY_R, `walking into a hand that was already out is no foul: ${still.flow.phase}, "${still.flow.why}", hand ${gap.toFixed(2)} ft from them`);
-  return `stab through the body: ${reach.flow.why || "Reach-in foul"}, offense keeps it; hand held still and walked into: play on`;
+  check(still.flow.phase === "live" && gap < GM.C.BODY_R + 0.1, `walking into a hand that was already out is no foul: ${still.flow.phase}, "${still.flow.why}", hand ${gap.toFixed(2)} ft from them`);
+  return `swipe through the body: ${reach.flow.why || "Reach-in foul"}, offense keeps it; the same without a swipe, or a hand walked into: play on`;
 });
 
-ltest("A hand on the shooter's arms is a foul and free throws; straight up beside the ball is a clean contest", () => {
+ltest("A hand reached out onto the shooter's arms is a foul and free throws, held still or not; straight up in your own space is a clean contest", () => {
   const out = g => g.last.out;
   const over = contested(1.8, 250, 3.0), up = contested(1.8, 250, 0.9), stood = contested(1.8, null, 3.0);
   check(out(over).foul === "On the arm" && out(over).big === "Foul" && !out(over).make, `reaching over a shooter 1.8 ft away: ${JSON.stringify(out(over))}`);

@@ -69,7 +69,9 @@ atest("It reads the room it has: open threes against a sagging defender, none fr
 atest("Its body decides its game: a big on a guard posts up, a guard on a big goes by them", () => {
   const big = AIO.play("solid", 50, { P: FR.PRESETS.guard, D: FR.PRESETS.big }), guard = AIO.play("solid", 50, { P: FR.PRESETS.big, D: FR.PRESETS.guard });
   const post = count(big.whys, /: (post|drop step)/), bigShots = all(big.shots), drives = count(guard.whys, /: (at the rim|euro|floater)/), guardShots = all(guard.shots);
-  check(post >= 0.25*bigShots, `the big should post up: ${post} of ${bigShots} shots`);
+  // (20%: before passive hands, the scripted defender's hand fouled the post-up about once a possession, and every
+  // reach-in gave the big another start to post up from)
+  check(post >= 0.2*bigShots, `the big should post up: ${post} of ${bigShots} shots`);
   check(count(guard.whys, /: post/) <= 0.06*guardShots && drives >= 0.6*guardShots, `the guard should drive, and post up rarely if ever: ${drives} of ${guardShots} shots, post ${count(guard.whys, /: post/)}`);
   return `big: ${post} of ${bigShots} shots out of the post; guard: ${drives} of ${guardShots} off drives`;
 });

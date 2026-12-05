@@ -411,17 +411,23 @@ gtest("On gather steps the cursor holds the ball: it goes after it at hand speed
 });
 
 gtest("On gather steps a ball held toward a defender can be taken, and one held away, behind the body, cannot", () => {
-  // a player on defense standing ahead and to the right of a drive, reaching for the ball the whole way past
-  const past = hold => {
+  // a player on defense standing ahead and to the right of a drive, the cursor on the ball the whole way past; with
+  // swipe, they right-click once the hand is within a foot of it
+  const past = (hold, swipe) => {
     const g = GM.create({ seed: 3, duo: true }), park = { x: 45, y: 40 };
     for (let i = 0; i < 600 && speed(g) < 10; i++) { Object.assign(g.D, { x: park.x, y: park.y, vx: 0, vy: 0 }); GM.step(g, [TOWARD, park]); }
     Object.assign(g.D, { x: g.P.x + 1.9, y: g.P.y - 2.2, vx: 0, vy: 0 });
     GM.step(g, [{ ...hold(g), gather: true }, { x: g.D.x, y: g.D.y }]);
-    for (let i = 0; i < 50 && g.hold.state === "steps"; i++) { const b = GM.heldBallPos(g); GM.step(g, [hold(g), { x: b.x, y: b.y }]); }
+    for (let i = 0; i < 50 && g.hold.state === "steps"; i++) {
+      const b = GM.heldBallPos(g), near = Math.hypot(g.D.hx - b.x, g.D.hy - b.y) < 1;
+      GM.step(g, [hold(g), { x: b.x, y: b.y, pass: swipe && near }]);
+    }
     return g.drib.lastMove;
   };
-  const right = past(g => ({ x: g.P.x + 1.8, y: g.P.y - 0.4, u: true })), left = past(g => ({ x: g.P.x - 1.8, y: g.P.y - 0.4, u: true }));
-  check(right === "Stripped" && left !== "Stripped", `held toward them: "${right}"; held on the far side: "${left}"`);
+  const toward = g => ({ x: g.P.x + 1.8, y: g.P.y - 0.4, u: true }), away = g => ({ x: g.P.x - 1.8, y: g.P.y - 0.4, u: true });
+  const right = past(toward, true), left = past(away, true), passive = past(toward, false);
+  check(right === "Stripped" && left !== "Stripped", `swiping: held toward them "${right}"; held on the far side "${left}"`);
+  check(passive === "Knocked loose", `a hand there without a swipe knocks it loose: "${passive}"`);
   // the AI on-ball defender, there as the steps start: run the ball into its hand and it is gone; on the hip it is not
   const ai = hold => {
     const g = fresh(1); GM.setDefender(g, "rimOn", false); GM.setDefender(g, "defOn", false);
@@ -433,7 +439,7 @@ gtest("On gather steps a ball held toward a defender can be taken, and one held 
   };
   const into = ai(g => ({ x: g.D.x, y: g.D.y, u: true })), side = ai(g => ({ x: g.P.x + 2, y: g.P.y, u: true })), hip = ai(g => ({ x: g.P.x - 1.2, y: g.P.y + 1.2, u: true }));
   check(into && !side && !hip, `against the AI: into its hand ${into ? "taken" : "kept"}, out to the side ${side ? "taken" : "kept"}, on the far hip ${hip ? "taken" : "kept"}`);
-  return "held toward the hand it is taken; held away it is not, from a player or the AI";
+  return "held toward a swipe it is taken, toward a still hand knocked loose; held away it is not, from a player or the AI";
 });
 
 gtest("The rim protector reads a change of direction a reaction time late: for that long, a euro either way looks the same to it", () => {
@@ -631,7 +637,8 @@ gtest("Shift in the post stance is a drop step: round the defender's hip, off th
   const h = postedUp(31, { d: 9 }), at = { x: h.D.x - h.P.x, y: h.D.y - h.P.y };
   const keys = { u: at.y < -0.5*Math.hypot(at.x, at.y), d: at.y > 0.5*Math.hypot(at.x, at.y), l: at.x < -0.5*Math.hypot(at.x, at.y), r: at.x > 0.5*Math.hypot(at.x, at.y) };
   const s = dropStep(h, keys);
-  check(s.off > 1, `stepping at the defender, the first step went ${s.off.toFixed(2)} rad off the line to them`);
+  // (against an arm bar the defender stands off at arm's length, so the step clears their hip at a narrower angle)
+  check(s.off > 0.9 && !s.between, `stepping at the defender, the first step went ${s.off.toFixed(2)} rad off the line to them; still between: ${s.between}`);
   // going up out of it, at the top with no scatter, is a finish
   for (let i = 0; i < 62; i++) GM.step(g, { ...HELD }); GM.step(g, AIM);
   check(g.last && g.last.kind === "layup", `going up out of it: ${g.last && g.last.kind}`);

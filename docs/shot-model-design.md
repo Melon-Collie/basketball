@@ -289,7 +289,7 @@ There are no dribble moves to trigger. The cursor is the ball hand, WASD is the 
 | Hesi | Decelerating in range with the ball pulled in. A defender who respects the shot steps up; accelerating then catches them moving forward |
 | Change of pace | Any sharp speed change; the defender's reaction delay does the rest |
 
-**Turnovers.** The ball is lost when a defender's hand gets to it: within 0.55 ft, with the handler's off arm not in the way (see The defender's hand, below). There is no steal chance. What exposes the ball is where it is: dribbled out toward a defender, crossed in front of a close one, or held out where they can reach it. What protects it is the handler's body and off arm, distance, and not leaving it in one place.
+**Turnovers.** The ball is lost when a defender's swipe gets to it: within 0.55 ft, with the handler's off arm not in the way. A hand that isn't swiping knocks it loose instead, a live ball (see The defender's hand, below). There is no steal chance. What exposes the ball is where it is: dribbled out toward a defender, crossed in front of a close one, or held out where they can reach it. What protects it is the handler's body and off arm, distance, and not leaving it in one place.
 
 Status: much improved but not final. Between the legs and behind the back (from the path the cursor takes behind the body) and spins are not built yet.
 
@@ -408,9 +408,17 @@ The body is drawn turning in the air as the game has it: to the rim, or side-on 
 
 **Against a defender of the same size, the post is waiting for frames.** Three logged games showed it: backing down an equal gets nowhere (by design), so post-ups started 15 to 19 ft out, where the turnaround was worth about 15% and a drop step ended about 10 ft out, a heave of a finish (20 to 38%). The hook, the good post shot, was never in range. Letting the hook reach further, or letting a back-down gain slowly against an equal, were considered and left alone: real post play is a mismatch weapon, and once frames give players different sizes and strengths, backing down a smaller player gets to the hook. Until then the post is for spins and drop steps from close in.
 
-**Arms in the post, for when frames land.** No push-offs: there are plenty of ways to make space already (crossovers, spins, the drop step, fades, the pull-up), and a push-off would be one more, against the rules. The arm bar is worth having once sizes differ, and it needs no new input: the defender's own hand, put on the back of a posted-up player and held still, is a legal arm bar. Their back meets the arm before the chest, so they are kept at arm's length and can't get into the defender's body, and the defender still feels where they are through it. It is a foul if the hand moves into them (the reach-in rule as it is), if the bar shoves them back, or if it is still on them when they go up (the shooting foul as it is). Away from the post a hand on the body does nothing, so there is no rule for it. The trade is the point: the defender has one hand, so a hand on the back is not up to contest or reach for the ball. The AI would use it against a post-up.
+**The arm bar.** No push-offs: there are plenty of ways to make space already (crossovers, spins, the drop step, fades, the pull-up), and a push-off would be one more, against the rules. The arm bar needs no new input: the defender's own hand, passive (not swiping, see The defender's hand), on the back of a posted-up player, is a legal arm bar. On the back means within 0.9 ft of their center on the defender's side; the passive hand stops at their body, so a cursor on them puts it there.
 
-**Still to come:** the arm bar (above), with frames. Three seconds in the lane is in (see The game). The AI only bodies up, on purpose: fronting and playing three-quarter are ways of denying the entry pass, so they wait for passing and teammates. Shading a side or playing off a post player who already has the ball were considered and left out for now.
+- **It holds them at the arm's length.** Their back meets the arm before the chest: the two can get no closer than the arm reaches plus their body, so they can't get into the defender's body. The arm can be bent at once but straightens no faster than 2 ft/s. In a test, backing down against a player with the cursor on their back, the closest they got was 1.99 ft, against 1.70 ft chest to back without it.
+- **The hand is down.** One hand: on their back it is not up to contest or reach for the ball. That is the trade.
+- **It is a push** if the arm straightens more than 0.3 ft against them while they are pressed into it (less 0.5 ft for each second it doesn't). The offense keeps the ball.
+- **It is a shooting foul** if it is still on them 0.1 s after their feet leave the floor: they gather for 170 ms first, which is the defender's time to take it off.
+- **The AI uses it** against a post-up: the hand on their back as they come, the arm bent to where they are, and then its feet take it back to the arm's length (2 ft). Through the bar it feels where they are, as it does in contact. It feels them start a shot and takes the hand off at once, so it never fouls with it. A spin takes them out of the stance, and the bar with it: the AI is back to what it saw a reaction time ago.
+
+Away from the post a hand on the body does nothing, so there is no rule for it.
+
+**Still to come:** Three seconds in the lane is in (see The game). The AI only bodies up, on purpose: fronting and playing three-quarter are ways of denying the entry pass, so they wait for passing and teammates. Shading a side or playing off a post player who already has the ball were considered and left out for now.
 
 ## Facing
 
@@ -789,7 +797,7 @@ This is the point where the prototype becomes a real project. The physics is bui
 - A possession starts in a triple threat: a jab goes out and comes back, a pump fake leaves the dribble alone, Shift puts the ball on the floor, and a dribble picked up again stays dead. The AI stands off a live held ball and crowds a dead one.
 - The rules hold: a check ball to start, scores and changes of possession, defensive and offensive rebounds, the shot clock, out of bounds, a ball dribbled into a defender's hand, a dunk met at the rim as a live ball, and-ones and two-shot fouls at the line, and a game that ends at 21. With the rules off none of it applies.
 - Nothing is rolled: the only random draws in the game are the two behind each normal deviate of a shot's scatter. An open dunk always goes down, and the AI jumps for a shot only from where it could block it.
-- Fouls are contact: a hand that goes into the handler is a reach-in and one that was already there is not; a hand on a shooter's arms or a defender who runs into them is free throws, and straight up beside the ball is clean; jumping into the back of a player who has the spot gives them the ball.
+- Fouls are contact: a swipe that goes into the handler is a reach-in, and a passive hand, or one that was already there, is not; a hand on a shooter's arms or a defender who runs into them is free throws, and straight up beside the ball is clean; jumping into the back of a player who has the spot gives them the ball.
 - Two players: there is no rim protector, and the side without the ball moves, contests, jumps and takes the ball with their own input. A defender close enough who goes up in time blocks a jumper, and from further out, late or flat-footed does not; reaching out gets to shots that straight up cannot. After a miss, the player in the air takes the ball before it comes down to the other, and a player standing on the spot is not moved by one running into their back. Over a link with lag, jitter and lost packets, a player's own input lands after the same 25 ms, neither side waits, and both end with exactly the game a single machine would have played from the same inputs. Each correction reports how far it moved each player, and with that taken off nobody moves more than a stride in a tick. Past 250 ms each way both wait and still agree. A side whose clock is ahead slows until the two match, a copy that drifts is replaced by the host's, and packets from the game before a rematch are ignored.
 
 **Milestones:**
@@ -998,8 +1006,10 @@ With the rules on, the prototype is a game: two sides take turns with the ball a
 
 | Foul | When | What follows |
 | --- | --- | --- |
-| Reach-in | The defender's hand goes into the handler's body (within 0.75 ft of their center) or onto the arm they are guarding the ball with, moving into them faster than 4 ft/s | The offense keeps the ball |
-| On the arm | At a release, a raised hand within 0.6 ft of the shooter's center. The ball leaves 0.7 ft out, so a hand that close is on their arms, not the ball | Free throws, or an and-one |
+| Reach-in | A swipe goes into the handler's body (within 0.75 ft of their center) or onto the arm they are guarding the ball with, moving into them faster than 3.5 ft/s. A passive hand never does | The offense keeps the ball |
+| Push | An arm bar straightened more than 0.3 ft against a posted-up player (see The arm bar) | The offense keeps the ball |
+| Arm bar | An arm bar still on a shooter 0.1 s after they leave the floor | Free throws, or an and-one |
+| On the arm | At a release, a raised hand within 0.6 ft of the shooter's center that came across onto them (faster than 2 ft/s), came down on them in a jump, or is reached out of the defender's own space (more than 1.1 ft from them) over the shooter. Verticality: a hand in their own space, straight up or held there, is no foul even if the shooter jumps into it. The ball leaves 0.7 ft out, so a hand that close is on their arms, not the ball | Free throws, or an and-one |
 | Ran into the shooter | At a release, a defender within 1.9 ft who is still coming at them faster than 3.5 ft/s | Free throws, or an and-one |
 | Over the back | After a miss, a player in the air and still moving at more than 2 ft/s into one who had the spot and was all but still | The ball goes to the player who had the spot |
 
@@ -1007,6 +1017,7 @@ With the rules on, the prototype is a game: two sides take turns with the ball a
 - **So over-reaching costs something.** A defender inside 2.2 ft who reaches as far as their arm goes fouls every shot. From the same spot with the hand straight up they block about half the jump timings and foul none (see Calibration).
 - **There are no offensive fouls yet.** A driver who runs over a defender standing their ground is not called for a charge.
 - **Nothing accumulates.** A reach-in costs the defense only the chance at the ball: there is no foul count and no bonus.
+- **Verticality changes few outcomes on its own.** A hand straight up sits about 0.85 ft out from the defender, so it can't come within 0.6 ft of the shooter's center without the two bodies meeting first, and that is a charge or running into the shooter. What it does is say the rule outright: the arm out over them is the foul, not where it ended up.
 
 **First guesses, to revisit:**
 
@@ -1027,10 +1038,27 @@ Two people can now play each other: each plays their own side, and whoever doesn
 | --- | --- |
 | WASD | Moves the defender: 14 ft/s, a little quicker than a dribbler's 13.5 |
 | Cursor | The hand. Pointed at the ball handler it is a hand up, which is what the contest formulas read, however far out it is. How far it is from the body is how far the arm reaches, between 0.85 ft (nearly straight up, and as high as it goes) and 1.6 ft (reaching out, and lower). On the defender's own body, the hand is down |
-| Cursor on the ball | Takes it, if the hand gets within 0.55 ft of a ball that is being dribbled or held and the handler's off arm is not in the way. Not during the first second after a check |
+| Cursor on the ball | Passive, knocks it loose if the hand gets within 0.55 ft of a ball that is being dribbled or held and the handler's off arm is not in the way. Not during the first second after a check |
+| Right mouse | A swipe: for 0.25 s the hand takes the ball clean instead, and fouls if it goes into the handler. Then off balance (see The defender's hand) |
 | Left mouse | Pressed, jumps, to block a shot or go up for a rebound. No steering in the air, and the usual recovery on landing. Letting it go does nothing |
 
-**The defender's hand.** Every defender has one hand, and what it meets decides what happens, for the AI and a player alike: the ball with nothing in the way is a steal, and the handler's body or off arm, if the hand was moving into them, is a reach-in foul. From in front, across the handler's body, the ball can't be reached without going through them; from the ball's side it can. A player's hand is where their cursor puts it. The AI's rests toward the handler, held off their body, and it reaches when it has seen the ball left open: within its reach, with neither the handler's arm nor their body in the way, for long enough. Under its nose that is 0.12 s; at the end of its reach, 1.2 s; both stretched for a better handler and shortened for a better thief. It reaches for where that ball would be now if the handler had done nothing since, a reaction time on. If they have moved it, the hand finds an arm, or nothing. **Blocks are the defender's timing and reach:** the jump is theirs to choose and the hand is where they put it (see Blocks, under Full physics, and the measurements under Calibration).
+**The defender's hand.** Every defender has one hand, and it is **passive** unless it is **swiping**: a player's right click, or the AI going for the ball. What it meets decides what happens, for the AI and a player alike:
+
+| The hand meets | Passive | Swiping |
+| --- | --- | --- |
+| The ball, with nothing in the way | Knocked loose: a live ball, off the hand at 12 ft/s the way the hand met it, and anyone's. The shot clock runs on. Recovered by the defense, it is a steal; by the offense, play on from a triple threat | A steal: taken clean |
+| The handler's body or off arm | Nothing: the hand stops at their body | A reach-in foul, if the hand was moving into them. One that was already there, which they ran into, is no foul |
+| A posted-up player's back | An arm bar (see The arm bar) | A reach-in, as above |
+
+A swipe lasts 0.25 s, and the defender is **off balance** from its start until 0.3 s after it: at 0.6 of their speed, and with no brace, so they are easy to move (see Bodies meeting). Another can't start until 0.5 s after one ends. So a swipe is a commitment: miss and the handler can go by you or run you off your line. A passive hand costs nothing and risks nothing, but takes the ball only when the handler gives it to you.
+
+From in front, across the handler's body, the ball can't be reached without going through them; from the ball's side it can. A player's hand is where their cursor puts it. The AI's rests toward the handler, held off their body, and it swipes when it has seen the ball left open: within its reach, with neither the handler's arm nor their body in the way, for long enough. Under its nose that is 0.12 s; at the end of its reach, 1.2 s; both stretched for a better handler and shortened for a better thief. It swipes at where that ball would be now if the handler had done nothing since, a reaction time on. If they have moved it, the hand finds an arm, or nothing.
+
+**Why.** Every touch used to be either a steal or a reach-in, so a hand moving with its body was a foul whenever it touched the handler. AI against AI, two on two, 31 of 174 stoppages were reach-ins, every one from a hand at rest; the AI never actually reached in those games. Against the scripted defender in `tools/aio.js`, whose hand only ever sits short of the handler, a big posting up drew 48 in 60 possessions. Now: none. AI 2v2 over seeds 5 to 7 is 0.78, 0.76, 0.78 a possession, as before. One on one against the scripted defenders: soft 1.20, solid 1.27 (over six seeds, against 1.36: part of it the restarts the fouls gave), pressure 1.53, which now swipes when it reaches.
+
+**Status: built.** In `sim/game.js` and the page (right click on defense; a swiping hand is drawn bigger). The online input already carried the right button for every side. `sim/tests-hands.js` covers the swipe and being off balance, a ball knocked loose, the arm bar holding them off, the push and the arm bar shooting foul, the AI's arm bar, no reach-ins AI against AI, and determinism; `sim/tests-rollback.js` covers the swipe steal, the reach-in and verticality.
+
+**Blocks are the defender's timing and reach:** the jump is theirs to choose and the hand is where they put it (see Blocks, under Full physics, and the measurements under Calibration).
 
 **Staying together** (`sim/rollback.js`). Both browsers run the whole game, and neither waits for the other.
 
@@ -1248,7 +1276,11 @@ Values as of the current prototype. Distances in feet, rim offsets in inches, ti
 | DRIFT\_DEP | 1.0 in per ft/s | What the release makes up for speed along the shot line: it sets how far the release line moves |
 | CONTEST\_SIG | 6.0 in | Jumper contest share in the live scatter breakdown. Outcomes use the calibrated CONTEST\_IN below |
 | ENTRY / PAST | 60° / 2 in | A finish's angle down into the rim; how far past the rim's center finishes and quick releases are aimed (in `sim/launch.js`) |
-| BODY\_R / ARM\_HIT / REACH\_V | 0.75 ft / 0.3 ft / 4 ft/s | Reach-in: a hand this close to the handler's center or off arm, moving into them this fast |
+| BODY\_R / ARM\_HIT / REACH\_V | 0.75 ft / 0.3 ft / 3.5 ft/s | Reach-in: a swipe this close to the handler's center or off arm, moving into them this fast |
+| REACH\_T / SWIPE\_CD / OFF\_T / OFF\_K | 0.25 s / 0.5 s / 0.3 s / 0.6 | A swipe: how long it lasts, the wait after it, how long the defender stays off balance after it, and their speed meanwhile |
+| LOOSE\_V | 12 ft/s | A ball knocked loose leaves the hand this fast |
+| BAR\_R / BAR\_AI / BAR\_EXT / SHOVE\_D / BAR\_GRACE | 0.9 ft / 2 ft / 2 ft/s / 0.3 ft / 0.1 s | The arm bar: a hand this close to their center is on them; the AI's arm's length; how fast the arm straightens; how far it straightens against them before it is a push; how long after they leave the floor before it is a shooting foul |
+| VERT\_V / OWN\_R | 2 ft/s / 1.1 ft | Verticality: a hand coming at a shooter faster than this, or further out from the defender than this, is not protected |
 | ARM\_FOUL\_R / CONTACT\_R / FOUL\_V | 0.6 ft / 1.9 ft / 3.5 ft/s | Shooting fouls: a raised hand this close to the shooter; a defender this close and coming this fast |
 | SET\_V / OVER\_V | 0.5 / 2 ft/s | Over the back: how slow counts as having the spot, and how fast into them is a foul |
 | BITE\_R | 3.2 ft | The AI leaves its feet for a shot only from inside this |
@@ -1333,6 +1365,7 @@ Full physics is built, the game runs outside the page, and there is a first set 
 - **The rules are a first pass:** bare rebounding and no rebound off the last free throw (see The game).
 - **The AI with the ball is a first version** (see The AI with the ball, and Two against two with the AI). It has no hesitation or in-and-out moves, it reads you as you are, not late, and it doesn't throw bounce passes or lobs. Two against two it uses a screen a person sets, but sets none itself; there is no switching, and no three against three yet.
 - **Dribbling isn't final:** no between the legs or behind the back yet. A spin exists only out of the post stance.
+- **Swipes and the arm bar are first values, and nobody has played them.** How long a swipe leaves you off balance, how fast a ball knocked loose goes, and how far the arm bar holds a post player off are guesses. The AI swipes rarely (it waits to see the ball left open), so most AI steals are now balls knocked loose. There is no hand-checking away from the post.
 - **Contact only moves bodies and calls charges and over the back.** Running into a dribbler doesn't threaten the ball, a defender who isn't set isn't called for blocking, and nobody falls.
 - **Passing is a first version.** No pass fakes and no off-ball three seconds. The AI teammate's frame, and the AI defender's, is the anchor, with no picker yet.
 - **The AI teammate's cuts rarely get open.** Its defender plays between it and the rim, so a cut straight in runs into them; it gets a step only when its defender has sagged off to help, and the AI handler passes to a cut only with the defender behind it.
