@@ -11,6 +11,7 @@ Two people can play each other, 1 on 1 or 2 on 2 with an AI teammate each, by pi
 ## Contents
 
 - [`prototype/shot-model-lab.html`](prototype/shot-model-lab.html): the playable prototype. There is no build step: open it in a browser. The page only handles input and drawing; the game itself is loaded from `sim/`, so keep the two folders side by side.
+- [`prototype/camera-test.html`](prototype/camera-test.html): a throwaway for choosing a camera before the game goes 3D. The same game drawn with three.js in plain shapes, with three cameras (tilted, behind the player, broadcast) on keys 1 to 3. `prototype/vendor/` holds the copy of three.js it loads, so it works offline. See "Going to 3D" in the design doc.
 - [`docs/shot-model-design.md`](docs/shot-model-design.md): the design doc, covering principles, the shot resolver, dribbling, defense, frames, physics, calibration and the roadmap.
 - [`sim/`](sim): the shot simulation. The prototype loads these files directly, and they also run in Node for tests and calibration.
   - `physics.js`: ball flight, rim, backboard and hand collisions, make detection and outcome labels.
@@ -22,7 +23,7 @@ Two people can play each other, 1 on 1 or 2 on 2 with an AI teammate each, by pi
   - `calibrate.js`: solves the noise settings against the design targets and writes `calibration.js`.
   - `calibration.js`: the generated settings, applied to the noise model when the prototype loads.
   - `measure.js`: reports make and block rates with defenders' hands in the simulation.
-  - `tests.js`, `tests-launch.js`, `tests-situation.js`, `tests-game.js`, `tests-rules.js`, `tests-rollback.js`, `tests-frame.js`, `tests-pass.js`, `tests-aio.js`, `tests-team.js`, `tests-screen.js`, `tests-hands.js`: physics tests, the launch continuity check, the situation rules, the game played from scripted input, the rules of a game, two-player play, frames, passing in the two against two, the AI with the ball, two against two with the AI, facing, screens and boxing out, and the defender's hand (swipes, the AI's swipe, the arm bar, fouls, and what each call says).
+  - `tests.js`, `tests-launch.js`, `tests-situation.js`, `tests-game.js`, `tests-rules.js`, `tests-rollback.js`, `tests-frame.js`, `tests-pass.js`, `tests-aio.js`, `tests-team.js`, `tests-screen.js`, `tests-hands.js`: physics tests, the launch continuity check, the situation rules, the game played from scripted input, the rules of a game, two-player play, frames, passing in the two against two, the AI with the ball, two against two with the AI, facing, screens and boxing out, and the defender's hand (swipes, the AI's swipe, the arm bar, fouls, what each call says, and the check-ball grace).
 
 ## Running the simulation
 
@@ -116,7 +117,7 @@ A setting is anything in the settings panel (`tAssist`, `bonus`, `aAssist`, ...)
 
 Each published build is stamped: the page asks for its scripts by the stamp, so a browser holding an old copy of one fetches the new one, and if a page and a game from different builds still meet, the page says so and offers to reload. Two players on different builds are told before a game starts.
 
-The site holds only the prototype, the `sim/` scripts it loads and an index page that redirects to it. To build the same folder locally:
+The site holds only the prototype, the `sim/` scripts it loads, the camera test page with its copy of three.js, and an index page that redirects to it. To build the same folder locally:
 
 ```bash
 tools/build-site.sh _site

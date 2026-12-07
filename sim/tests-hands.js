@@ -38,7 +38,8 @@ htest("A swipe leaves you off balance, slower, for a moment, and another has to 
 
 htest("A ball dribbled into a still hand is knocked loose: a live ball, the clock running, anyone's", () => {
   // dribbling on the spot with the ball out in front, against the AI playing 3 ft off: the ball bounces into its hand
-  const g = GM.create({ seed: 11, rules: true }); GM.setDefender(g, "rimOn", false); g.params.sag = 3;
+  // (one that never goes for the ball: the dribble ends the check-ball grace at once, and a swipe would get there first)
+  const g = GM.create({ seed: 11, rules: true }); GM.setDefender(g, "rimOn", false); g.params.sag = 3; g.params.gamble = 0;
   GM.step(g, { ...IDLE, gather: true });
   let first = null, clock = 0;
   for (let i = 0; i < 960 && !first && g.flow.phase === "live"; i++) { GM.step(g, IDLE); if (g.flow.loose) { first = g.drib.lastMove; clock = g.flow.clock; } }
@@ -175,7 +176,7 @@ htest("Every call says why: what was called, on whom, and the numbers behind it"
   const r2 = up.ref;
   check(r2 && r2.what === "Arm bar" && r2.why.length > 10, `arm bar: ${JSON.stringify(r2)}`);
   // a ball knocked loose by a still hand
-  const g = GM.create({ seed: 11, rules: true }); GM.setDefender(g, "rimOn", false); g.params.sag = 3;
+  const g = GM.create({ seed: 11, rules: true }); GM.setDefender(g, "rimOn", false); g.params.sag = 3; g.params.gamble = 0;
   GM.step(g, { ...IDLE, gather: true });
   for (let i = 0; i < 960 && !g.flow.loose && g.flow.phase === "live"; i++) GM.step(g, IDLE);
   const r3 = g.ref;
@@ -183,6 +184,25 @@ htest("Every call says why: what was called, on whom, and the numbers behind it"
   // a new game clears it
   check(GM.create({ seed: 1 }).ref === null, "a new game starts with no call");
   return [r1, r2, r3].map(r => `${r.what}: ${r.why}`).join(" | ");
+});
+
+htest("At the check the ball is safe for the grace, or until the handler does something", () => {
+  // the AI always goes for an open ball (gamble 1), from close: standing still with it, it can't be had for 3 s; a step,
+  // a dribble, a fake or a pass ends the grace at once
+  const fresh = () => { const g = GM.create({ seed: 5, rules: true }); GM.setDefender(g, "rimOn", false); g.params.gamble = 1; g.params.sag = 1.5; return g; };
+  const still = fresh(); let lost = -1;
+  for (let i = 0; i < 6*120 && lost < 0; i++) { GM.step(still, IDLE); if (still.flow.phase !== "live" || still.flow.loose) lost = still.simT; }
+  check(lost < 0 || lost > GM.RULES.GRACE, `standing still, lost ${lost.toFixed(2)} s in, inside the ${GM.RULES.GRACE} s grace`);
+  const acts = { step: { l: true }, dribble: { gather: true }, fake: { shot: true }, post: { post: true } }, ended = [];
+  for (const [name, inp] of Object.entries(acts)) {
+    const g = fresh();
+    for (let i = 0; i < 30; i++) GM.step(g, IDLE);
+    check(g.flow.grace > 0, `${name}: the grace should still be on before anything is done`);
+    GM.step(g, { ...IDLE, ...inp });
+    check(g.flow.grace <= 0, `${name}: the grace should end, ${g.flow.grace.toFixed(2)} s left`);
+    ended.push(name);
+  }
+  return `standing still: ${lost < 0 ? "kept it for 6 s" : `lost ${lost.toFixed(1)} s in`}; ended by ${ended.join(", ")}`;
 });
 
 htest("The same seed and the same swipes give the same game", () => {
