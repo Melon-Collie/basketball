@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Camera Test</title>
+<!--
+  A throwaway for trying cameras before the game goes 3D (see "Going to 3D" in docs/shot-model-design.md). The same
+  game as prototype/shot-model-lab.html, the same input, drawn in 3D: plain shapes, nothing final. Three cameras:
+    1  tilted     the page's overhead view tipped back, following your player, the rim up the screen ([ and ] tilt it)
+    2  behind     low, behind your player: at the rim with the ball, at the ball without it
+    3  broadcast  from the sideline, following the ball
+  WASD is relative to the camera. The cursor is where the mouse points on the floor; F moves that plane to waist
+  height, then rim height, and the game gets the spot on the floor under it.
+  Nothing here changes the game. window.camTest exposes the game, the camera and the input for scripted checks.
+-->
+<style>
+  :root { --ink: #F3F5F7; --muted: #A9B4BF; --panel: rgba(14, 20, 27, .78); --accent: #F2A33A; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #10161D; color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+  #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; outline: none; }
+  .panel { position: fixed; background: var(--panel); border-radius: 10px; padding: 10px 14px; backdrop-filter: blur(4px); }
+  #board { top: 12px; right: 12px; display: flex; align-items: center; gap: 18px; white-space: nowrap; }
+  #board .score { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #board .side { display: flex; align-items: center; gap: 8px; }
+  #board .dot { width: 12px; height: 12px; border-radius: 50%; }
+  #board .clock { text-align: center; min-width: 90px; }
+  #board .clock b { font-size: 22px; font-variant-numeric: tabular-nums; display: block; }
+  #board .clock span { color: var(--muted); font-size: 12px; }
+  #call { top: 78px; right: 12px; max-width: min(420px, calc(100% - 24px)); color: var(--muted); transition: opacity .4s; }
+  #call strong { color: var(--ink); }
+  #call:empty { display: none; }
+  #call.old { opacity: .4; }
+  #cams { left: 12px; bottom: 12px; max-width: min(460px, calc(100% - 24px)); }
+  #cams .row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  button { font: inherit; color: var(--ink); background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+  button.on { background: var(--accent); color: #1B1206; border-color: var(--accent); font-weight: 600; }
+  #cams p { margin: 4px 0 0; color: var(--muted); font-size: 12.5px; }
+  #cams kbd { font: 12px ui-monospace, monospace; background: rgba(255,255,255,.12); border-radius: 4px; padding: 0 4px; color: var(--ink); }
+  @media (max-width: 640px) { #board { gap: 10px; padding: 8px 10px; } #board .score { font-size: 20px; } }
+</style>
+</head>
+<body>
+<canvas id="view" tabindex="0"></canvas>
+<div class="panel" id="board">
+  <div class="side"><span class="dot" id="dot0"></span><span>Home</span><span class="score" id="s0">0</span></div>
+  <div class="clock"><b id="clock">14</b><span id="state"></span></div>
+  <div class="side"><span class="score" id="s1">0</span><span>Away</span><span class="dot" id="dot1"></span></div>
+</div>
+<p class="panel" id="call" aria-live="polite"></p>
+<div class="panel" id="cams">
+  <div class="row" id="camRow"></div>
+  <div class="row" id="modeRow"></div>
+  <p id="camNote"></p>
+  <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move, relative to the camera · mouse aims, left button jumps and shoots · <kbd>Shift</kbd> dribble or gather · <kbd>Space</kbd> post, screen, box out · right button passes (on defense: swipe) · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> camera · <kbd>[</kbd><kbd>]</kbd> tilt · <kbd>F</kbd> cursor plane · <kbd>N</kbd> new game</p>
+</div>
+
+<script src="vendor/three-0.149.0.min.js"></script>
+<script src="../sim/physics.js"></script>
+<script src="../sim/launch.js"></script>
+<script src="../sim/noise.js"></script>
+<script src="../sim/calibration.js"></script>
+<script src="../sim/situation.js"></script>
+<script src="../sim/frame.js"></script>
+<script src="../sim/game.js"></script>
+<script>
+"use strict";
+(() => {                                                                // its own scope: the sim's scripts already use names like PHYS
+const GM = window.GameLib, PHYS = window.PhysicsLib.PHYS, TICK = GM.TICK, HOOP = GM.HOOP, RIM = PHYS.RIM, BOARD = PHYS.BOARD;
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+// The game's floor is x (across, 0 to 50 ft) and y (from the baseline, 0 to 47 ft), with z up. In three.js y is up.
+// x stays x and the game's y becomes three's z, which draws the court the way the 2D page does: from above, with the
+// rim at the top, x runs to the right, so a player facing the rim has their right hand on the right.
+const V = (x, y, z = 0) => new THREE.Vector3(x, z, y);
+const SIDE = ["#E8792B", "#7B5CC4"];
+const BALL_R = 0.39;
+
+// ---------- The game ----------
+let G = null;
+const mode = { size: 1, watch: false };
+function newGame() {
+  G = GM.create({ seed: (Math.random()*2**31) | 0, rules: true, bothEnds: true });
+  if (mode.size === 2) GM.setMates(G, true); else GM.setDefender(G, "rimOn", false);   // one on one: you and your man
+  if (mode.watch) GM.setWatch(G, true);
+  window.camTest.game = G;
+  look.clear();
+}
+// Your player: whoever of side 0 is "main" (on the ball, or guarding it). Watching, the camera has the handler.
+const myBody = () => mode.watch ? G.P : [G.P, G.D, G.T, G.R].find(b => b && b.main && b.side === 0) || G.P;
+const bodies = () => [["P", G.P], ["D", G.D], ...(G.params.mateOn ? [["T", G.T]] : []), ...(G.params.rimOn ? [["R", G.R]] : [])];
+
+// ---------- Three ----------
+const canvas = $("view");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputEncoding = THREE.sRGBEncoding;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color("#10161D");
+scene.fog = new THREE.Fog("#10161D", 110, 190);
+const camera = new THREE.PerspectiveCamera(45, 1, 0.3, 400);
+scene.add(new THREE.HemisphereLight("#DDE6F0", "#3A2C20", 0.75));
+const sun = new THREE.DirectionalLight("#FFFFFF", 0.85);
+sun.position.copy(V(10, 30, 60)); sun.target.position.copy(V(25, 22, 0));
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 10, far: 140 });
+scene.add(sun, sun.target);
+
+// The floor: the half court on a canvas, laid flat. One pixel row per sim y, so the canvas reads like the 2D page.
+function courtTexture() {
+  const s = 24, c = document.createElement("canvas"); c.width = 50*s; c.height = 47*s;
+  const g = c.getContext("2d"), X = x => x*s, Y = y => y*s;
+  g.fillStyle = "#C99A62"; g.fillRect(0, 0, c.width, c.height);
+  for (let i = 0; i < 50; i += 2.5) { g.fillStyle = i % 5 ? "rgba(0,0,0,.03)" : "rgba(255,255,255,.03)"; g.fillRect(X(i), 0, X(2.5), c.height); }   // boards
+  g.fillStyle = "#3E5F86"; g.fillRect(X(17), 0, X(16), Y(19));                        // the lane, painted
+  g.strokeStyle = "#FFFFFF"; g.lineWidth = s*0.17;
+  const line = (a, b, cx, d) => { g.beginPath(); g.moveTo(X(a), Y(b)); g.lineTo(X(cx), Y(d)); g.stroke(); };
+  g.strokeRect(X(0.08), Y(0.08), X(49.84), Y(46.84));
+  g.strokeRect(X(17), 0, X(16), Y(19));
+  g.beginPath(); g.arc(X(25), Y(19), X(6), 0, Math.PI); g.stroke();                  // free-throw circle, the top half outside the lane
+  g.setLineDash([s*1.2, s*1]); g.beginPath(); g.arc(X(25), Y(19), X(6), Math.PI, 2*Math.PI); g.stroke(); g.setLineDash([]);
+  g.beginPath(); g.arc(X(HOOP.x), Y(HOOP.y), X(4), 0, Math.PI); g.stroke();          // restricted area
+  const cornerY = HOOP.y + Math.sqrt(23.75**2 - 22**2);                                // the three-point line: corners, then the arc
+  line(3, 0, 3, cornerY); line(47, 0, 47, cornerY);
+  const a = Math.atan2(cornerY - HOOP.y, 22);
+  g.beginPath(); g.arc(X(HOOP.x), Y(HOOP.y), X(23.75), a, Math.PI - a); g.stroke();
+  g.beginPath(); g.arc(X(25), Y(47), X(6), Math.PI, 2*Math.PI); g.stroke();          // half of the center circle
+  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+{
+  const apron = new THREE.Mesh(new THREE.PlaneGeometry(130, 120), new THREE.MeshLambertMaterial({ color: "#2A2620" }));
+  apron.rotation.x = -Math.PI/2; apron.position.copy(V(25, 30, -0.01)); apron.receiveShadow = true; scene.add(apron);
+  const court = new THREE.Mesh(new THREE.PlaneGeometry(50, 47), new THREE.MeshLambertMaterial({ map: courtTexture() }));
+  // laid flat facing up, the plane's top edge (the canvas's first row) lands on the baseline, so a canvas row is a sim y
+  court.rotation.x = -Math.PI/2; court.position.copy(V(25, 23.5, 0)); court.receiveShadow = true; scene.add(court);
+}
+// The basket: glass, a rim, a net, and the support behind the baseline.
+{
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(BOARD.x1 - BOARD.x0, BOARD.z1 - BOARD.z0, BOARD.thick),
+    new THREE.MeshPhongMaterial({ color: "#E8F2FA", transparent: true, opacity: 0.35, shininess: 90 }));
+  glass.position.copy(V(25, BOARD.y - BOARD.thick/2, (BOARD.z0 + BOARD.z1)/2)); scene.add(glass);
+  const edge = new THREE.LineSegments(new THREE.EdgesGeometry(glass.geometry), new THREE.LineBasicMaterial({ color: "#FFFFFF" }));
+  edge.position.copy(glass.position); scene.add(edge);
+  const box = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(2, 1.5)), new THREE.LineBasicMaterial({ color: "#FFFFFF" }));
+  box.position.copy(V(25, BOARD.y + 0.01, RIM.z + 0.75)); scene.add(box);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(RIM.r, 0.06, 10, 40), new THREE.MeshLambertMaterial({ color: "#E2531E" }));
+  rim.rotation.x = Math.PI/2; rim.position.copy(V(RIM.x, RIM.y, RIM.z)); rim.castShadow = true; scene.add(rim);
+  const neck = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.08, RIM.y - BOARD.y - RIM.r), rim.material);
+  neck.position.copy(V(RIM.x, (BOARD.y + RIM.y - RIM.r)/2, RIM.z)); scene.add(neck);
+  const net = new THREE.Mesh(new THREE.CylinderGeometry(RIM.r, 0.45, 1.5, 16, 3, true),
+    new THREE.MeshBasicMaterial({ color: "#FFFFFF", wireframe: true, transparent: true, opacity: 0.55 }));
+  net.position.copy(V(RIM.x, RIM.y, RIM.z - 0.75)); scene.add(net);
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 12, 12), new THREE.MeshLambertMaterial({ color: "#59636E" }));
+  post.position.copy(V(25, -4, 6)); post.castShadow = true; scene.add(post);
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 4 + BOARD.y - BOARD.thick), post.material);   // from the post to the back of the glass
+  arm.position.copy(V(25, (BOARD.y - BOARD.thick - 4)/2, 11.5)); scene.add(arm);
+}
+
+// ---------- Players: plain shapes ----------
+// A body is a flattened capsule to the shoulders, a head, and two arms from the shoulders to wherever its hands are.
+// Its height comes from its standing reach (about 1.33 times height).
+const UP = new THREE.Vector3(0, 1, 0);
+function makeFigure() {
+  const mat = new THREE.MeshLambertMaterial({ color: "#888888" });
+  const skin = new THREE.MeshLambertMaterial({ color: "#B98A66" });
+  const grp = new THREE.Group();
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.5, 1, 6, 14), mat); torso.castShadow = true;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.4, 16, 12), skin); head.castShadow = true;
+  const arms = [0, 1].map(() => { const a = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.11, 1, 8), mat); a.castShadow = true; scene.add(a); return a; });
+  const hands = [0, 1].map(() => { const h = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), skin); h.castShadow = true; scene.add(h); return h; });
+  grp.add(torso, head); scene.add(grp);
+  return { grp, torso, head, arms, hands, mat };
+}
+const figures = { P: makeFigure(), D: makeFigure(), T: makeFigure(), R: makeFigure() };
+const look = new Map();                                                // each body's drawn facing, eased so it never snaps
+function placeArm(f, i, s, e) {                                        // an arm as a cylinder from shoulder s to hand e
+  const d = new THREE.Vector3().subVectors(e, s), len = Math.max(0.05, d.length());
+  f.arms[i].position.copy(s).addScaledVector(d, 0.5); f.arms[i].scale.set(1, len, 1);
+  f.arms[i].quaternion.setFromUnitVectors(UP, d.normalize());
+  f.hands[i].position.copy(e);
+}
+const ballMesh = new THREE.Mesh(new THREE.SphereGeometry(BALL_R, 24, 16), new THREE.MeshLambertMaterial({ color: "#D9661F" }));
+ballMesh.castShadow = true; scene.add(ballMesh);
+const ring = new THREE.Mesh(new THREE.RingGeometry(1.15, 1.45, 40), new THREE.MeshBasicMaterial({ color: "#F2A33A", transparent: true, opacity: 0.85 }));
+ring.rotation.x = -Math.PI/2; scene.add(ring);
+const cursorMark = new THREE.Mesh(new THREE.RingGeometry(0.28, 0.42, 24), new THREE.MeshBasicMaterial({ color: "#FFFFFF", transparent: true, opacity: 0.9, depthTest: false }));
+cursorMark.rotation.x = -Math.PI/2; cursorMark.renderOrder = 10; scene.add(cursorMark);
+const cursorDrop = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: "#FFFFFF", transparent: true, opacity: 0.5 }));
+scene.add(cursorDrop);
+
+// Where the ball is: in the hands, on the dribble, in the air on a shot, or on its way somewhere. All real heights.
+function ballAt() {
+  const s = G.shot;
+  if (s.state === "shooting") { const b = GM.airBall(G); return { x: b.x, y: b.y, z: b.z }; }
+  if (s.state === "idle" && GM.ballFree(G)) {
+    const b = G.hold.state === "none" ? GM.dribbleBallPos(G) : GM.heldBallPos(G);
+    return { x: b.x, y: b.y, z: Math.max(BALL_R, b.h) };
+  }
+  const B = G.ball;
+  if (B && B.path) { const p = GM.pathPoint(B); return { x: p.x, y: p.y, z: Math.max(BALL_R, p.z) }; }
+  if (B && B.phase === "bounce") return { x: B.bx, y: B.by, z: BALL_R + 3*Math.abs(Math.sin(B.t*7))*(1 - B.t) };
+  if (B && B.phase === "drop") return { x: HOOP.x, y: HOOP.y, z: Math.max(BALL_R, RIM.z - B.t*20) };
+  return null;
+}
+// Which way a body faces: the game's own facing where it has one, otherwise the ball.
+function facing(name, b, ball) {
+  const G_ = G, h = G_.hold;
+  if (name === "P") {
+    if (G_.shot.state === "idle" && GM.ballFree(G_)) return h.state === "pivot" ? h.face : h.state === "steps" ? h.stepDir : GM.bodyFrame(G_).u;
+    if (G_.shot.state === "shooting") return GM.bodyFrame(G_).u;
+  }
+  if (b.fa !== null && b.fa !== undefined) return { x: Math.cos(b.fa), y: Math.sin(b.fa) };
+  const w = ball || G_.P, fx = w.x - b.x, fy = w.y - b.y;
+  return Math.hypot(fx, fy) > 0.2 ? { x: fx, y: fy } : { x: 0, y: -1 };
+}
+function drawBodies(ball) {
+  for (const f of Object.values(figures)) { f.grp.visible = false; for (const m of [...f.arms, ...f.hands]) m.visible = false; }
+  const sh = G.shot, inAir = sh.state === "shooting", withBall = sh.state === "idle" && GM.ballFree(G);
+  for (const [name, b] of bodies()) {
+    const f = figures[name], side = b.side === undefined ? (name === "P" || name === "T" ? G.flow.offense : 1 - G.flow.offense) : b.side;
+    f.mat.color.set(SIDE[side] || SIDE[0]);
+    const want = facing(name, b, ball), ta = Math.atan2(want.y, want.x);
+    let a = look.has(name) ? look.get(name) : ta; a += clamp(Math.atan2(Math.sin(ta - a), Math.cos(ta - a)), -0.25, 0.25); look.set(name, a);
+    const u = { x: Math.cos(a), y: Math.sin(a) }, r = { x: -u.y, y: u.x };
+    const height = (b.stand || 8.2)/1.33, lift = (b.h || 0)*(2.3 + (b.jumpD || 0)), sh_ = height*0.82, wide = b.wide || b.boxing ? 1.25 : 1;
+    // the body: a capsule from the floor to the shoulders, squashed front to back, turned to its facing
+    f.grp.visible = true;
+    f.grp.position.copy(V(b.x, b.y, lift));
+    f.grp.rotation.set(0, -a, 0);                                     // three turns about +y, which runs the other way round from the game's angles here
+    f.torso.scale.set(0.7, (sh_ - 0.2)/2, 1.35*wide);                  // local x is forward: shallow front to back, wide across the shoulders
+    f.torso.position.set(0, (sh_ - 0.2)/2 + 0.05, 0);
+    f.head.position.set(0.12, height - 0.42, 0);                        // a little forward: which way they face
+    // the hands
+    const shoulder = s => V(b.x + r.x*0.62*s, b.y + r.y*0.62*s, lift + sh_);
+    let hands;
+    f.hands[0].scale.setScalar(1); f.hands[1].scale.setScalar(1);
+    if (name === "P" && inAir) { const ab = GM.airBall(G); hands = [-1, 1].map(s => V(ab.x + r.x*0.3*s, ab.y + r.y*0.3*s, ab.z)); }
+    else if (name === "P" && withBall) {
+      const hp = GM.handPositions(G), held_ = G.hold.state !== "none", bz = held_ ? GM.heldBallPos(G).h : 3.2;
+      hands = [hp.L, hp.R].map((p, i) => V(p.x, p.y, held_ ? bz : (hp.guard && (i === 0) === (G.drib.side > 0) ? 4.3 : 3.1)));
+    } else if (b.hx !== undefined && (name === "D" || name === "R")) {
+      // the hand they use, where it is: higher the nearer straight up it is, and with a jump
+      const d = Math.hypot(b.hx - b.x, b.hy - b.y), arm = b.arm || 2.6, up = Math.max(b.hand || 0, b.h || 0);
+      const mainZ = lift + sh_ + Math.sqrt(Math.max(0, arm*arm - Math.min(d, arm)**2))*(0.35 + 0.65*up) - 0.3*(1 - up);
+      const main = V(b.hx, b.hy, mainZ), lat = (b.hx - b.x)*r.x + (b.hy - b.y)*r.y, s = lat >= 0 ? 1 : -1;
+      const other = b.boxing ? V(b.x - r.x*1.6*s, b.y - r.y*1.6*s, lift + sh_ - 0.3)
+                  : (b.h || 0) > 0.1 ? V(b.hx - r.x*0.5*s, b.hy - r.y*0.5*s, mainZ) : V(b.x - r.x*0.75*s + u.x*0.3, b.y - r.y*0.75*s + u.y*0.3, lift + 3.1);
+      hands = s > 0 ? [other, main] : [main, other];
+      if (b.boxing) hands = [-1, 1].map(k => V(b.x + r.x*1.6*k, b.y + r.y*1.6*k, lift + sh_ - 0.3));
+      f.hands[s > 0 ? 1 : 0].scale.setScalar(b.swipeT >= 0 ? 1.6 : 1);
+    } else if (b.screen) hands = [-1, 1].map(k => V(b.x + r.x*0.3*k + u.x*0.55, b.y + r.y*0.3*k + u.y*0.55, lift + sh_ - 0.6));
+    else hands = [-1, 1].map(k => V(b.x + r.x*0.8*k + u.x*0.3, b.y + r.y*0.8*k + u.y*0.3, (b.jumpT >= 0 ? lift + height + 1.2 : lift + 3.1)));
+    for (let i = 0; i < 2; i++) { f.arms[i].visible = f.hands[i].visible = true; placeArm(f, i, shoulder(i ? 1 : -1), hands[i]); }
+  }
+}
+
+// ---------- Cameras ----------
+// Each says where it is and what it looks at, in sim coordinates, from where your player (or the ball) is.
+const CAMS = {
+  tilted: { name: "Tilted", note: "The 2D page's view tipped back, following your player, the rim up the screen. [ and ] tilt it: 90° is straight down." },
+  behind: { name: "Behind", note: "Low and behind your player: toward the rim with the ball, toward the ball without it. It turns round when the ball changes hands." },
+  broadcast: { name: "Broadcast", note: "From the sideline, high, following the ball. The rim is on the left." },
+};
+const PLANES = [["floor", 0], ["waist", 4], ["rim", 10]];               // the cursor's plane: F goes round them
+const view = { cam: "tilted", pitch: 55, hold: false, focus: null, yaw: null, ballY: 25, plane: 0 };
+const planeH = () => PLANES[view.plane][1];
+const ease = (cur, want, dt, tau) => cur + (want - cur)*(1 - Math.exp(-dt/tau));
+function aimCamera(dt) {
+  const me = myBody(), ball = ballAt() || G.P;
+  const target = mode.watch ? ball : me;
+  if (!view.focus) view.focus = { x: target.x, y: target.y };
+  // your own shot holds the camera still, as the 2D page does: the cursor is your aim, so the court mustn't slide under it
+  view.hold = !mode.watch && G.shot.state === "shooting" && me === G.P;
+  if (!view.hold) { view.focus.x = ease(view.focus.x, target.x, dt, 0.06); view.focus.y = ease(view.focus.y, target.y, dt, 0.06); }
+  const F = view.focus;
+  let pos, at, fov = 45;
+  if (view.cam === "tilted") {
+    const p = view.pitch*Math.PI/180, dist = 50, lead = 11;
+    at = { x: F.x, y: F.y - lead, z: 2 };
+    pos = { x: F.x, y: at.y + dist*Math.cos(p), z: dist*Math.sin(p) };
+  } else if (view.cam === "behind") {
+    const offense = me.side === G.flow.offense || mode.watch;
+    const to = offense ? HOOP : (ballAt() || G.P), dx = to.x - F.x, dy = to.y - F.y;
+    const want = Math.hypot(dx, dy) > 2 ? Math.atan2(dy, dx) : (view.yaw ?? -Math.PI/2);
+    if (view.yaw === null) view.yaw = want;
+    if (!view.hold) view.yaw += Math.atan2(Math.sin(want - view.yaw), Math.cos(want - view.yaw))*(1 - Math.exp(-dt/0.25));
+    const u = { x: Math.cos(view.yaw), y: Math.sin(view.yaw) };
+    pos = { x: F.x - u.x*12, y: F.y - u.y*12, z: 9 };
+    at = { x: F.x + u.x*10, y: F.y + u.y*10, z: 4 };
+    fov = 55;
+  } else {
+    if (!view.hold) view.ballY = ease(view.ballY, clamp(ball.y, 9, 36), dt, 0.35);
+    pos = { x: -34, y: view.ballY + 6, z: 26 }; at = { x: 25, y: view.ballY, z: 2 }; fov = 34;
+  }
+  camera.fov = fov; camera.updateProjectionMatrix();
+  camera.position.copy(V(pos.x, pos.y, pos.z));
+  camera.up.set(0, 1, 0);
+  if (view.cam === "tilted" && view.pitch >= 89.5) camera.up.copy(V(0, -1, 0));   // straight down: the rim still up the screen
+  camera.lookAt(V(at.x, at.y, at.z));
+}
+// The camera's forward and right along the floor, in sim coordinates: what W and D mean.
+function floorAxes() {
+  const d = new THREE.Vector3(); camera.getWorldDirection(d);
+  let fx = d.x, fy = d.z, l = Math.hypot(fx, fy);
+  if (l < 0.05) { const upv = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion); fx = upv.x; fy = upv.z; l = Math.hypot(fx, fy); }   // looking straight down: forward is the top of the screen
+  fx /= l; fy /= l;
+  return { f: { x: fx, y: fy }, r: { x: -fy, y: fx } };
+}
+
+// ---------- Input ----------
+// As on the 2D page: events only record what is held, and each tick turns it into one input. Two differences: WASD
+// is relative to the camera (snapped to the game's eight directions), and the cursor is where the mouse points on the
+// floor (or the plane F has picked), found again every tick, so a still mouse stays put relative to the camera.
+const held = { w: false, a: false, s: false, d: false, shot: false, gather: false, post: false, pass: false };
+const tapped = { shot: false, gather: false, pass: false };
+const pointer = { x: undefined, y: undefined };
+const mouse = { x: HOOP.x, y: HOOP.y };
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function mouseToFloor() {
+  if (pointer.x === undefined) return;
+  const rect = canvas.getBoundingClientRect();
+  ndc.set(((pointer.x - rect.left)/rect.width)*2 - 1, -((pointer.y - rect.top)/rect.height)*2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const h = planeH(), o = ray.ray.origin, d = ray.ray.direction, t = (h - o.y)/d.y;
+  if (!(t > 0) || !isFinite(t)) return;                                // pointing away from the plane: keep the last spot
+  let x = o.x + d.x*t, y = o.z + d.z*t;
+  const me = myBody(), dx = x - me.x, dy = y - me.y, dl = Math.hypot(dx, dy);
+  if (dl > 40) { x = me.x + dx/dl*40; y = me.y + dy/dl*40; }           // far off along the floor: the way it points is what counts
+  mouse.x = x; mouse.y = y;
+}
+function tickInput() {
+  const { f, r } = floorAxes();
+  let vx = 0, vy = 0;
+  if (held.w) { vx += f.x; vy += f.y; } if (held.s) { vx -= f.x; vy -= f.y; }
+  if (held.d) { vx += r.x; vy += r.y; } if (held.a) { vx -= r.x; vy -= r.y; }
+  const l = Math.hypot(vx, vy); if (l > 0) { vx /= l; vy /= l; }
+  const input = { u: l > 0 && vy < -0.38, d: l > 0 && vy > 0.38, l: l > 0 && vx < -0.38, r: l > 0 && vx > 0.38, x: mouse.x, y: mouse.y,
+                  shot: held.shot || tapped.shot, gather: held.gather || tapped.gather, post: held.post, pass: held.pass || tapped.pass };
+  tapped.shot = tapped.gather = tapped.pass = false;
+  return input;
+}
+canvas.addEventListener("pointermove", e => { pointer.x = e.clientX; pointer.y = e.clientY; });
+canvas.addEventListener("pointerdown", e => {
+  if (e.button !== 0 && e.button !== 2) return;
+  canvas.focus({ preventScroll: true }); pointer.x = e.clientX; pointer.y = e.clientY;
+  if (e.button === 0) held.shot = tapped.shot = true; else held.pass = tapped.pass = true;
+  e.preventDefault();
+});
+window.addEventListener("pointerup", e => { if (e.button === 0) held.shot = false; if (e.button === 2) held.pass = false; });
+canvas.addEventListener("contextmenu", e => e.preventDefault());
+const KEYS = { KeyW: "w", ArrowUp: "w", KeyS: "s", ArrowDown: "s", KeyA: "a", ArrowLeft: "a", KeyD: "d", ArrowRight: "d" };
+window.addEventListener("keydown", e => {
+  if (e.key === "Shift") { if (!e.repeat) held.gather = tapped.gather = true; return; }
+  if (e.code === "Space") { e.preventDefault(); held.post = true; return; }
+  if (KEYS[e.code]) { held[KEYS[e.code]] = true; e.preventDefault(); return; }
+  if (e.repeat) return;
+  if (e.key === "1") setCam("tilted"); else if (e.key === "2") setCam("behind"); else if (e.key === "3") setCam("broadcast");
+  else if (e.key === "[") { view.pitch = clamp(view.pitch - 5, 25, 90); renderPanel(); }
+  else if (e.key === "]") { view.pitch = clamp(view.pitch + 5, 25, 90); renderPanel(); }
+  else if (e.key === "f" || e.key === "F") { view.plane = (view.plane + 1) % PLANES.length; renderPanel(); }
+  else if (e.key === "n" || e.key === "N") newGame();
+});
+window.addEventListener("keyup", e => {
+  if (e.key === "Shift") held.gather = false;
+  if (e.code === "Space") held.post = false;
+  if (KEYS[e.code]) held[KEYS[e.code]] = false;
+});
+window.addEventListener("blur", () => { for (const k of Object.keys(held)) held[k] = false; });
+
+// ---------- Panels ----------
+function setCam(name) { view.cam = name; view.yaw = null; renderPanel(); }
+function setMode(size, watch) { mode.size = size; mode.watch = watch; newGame(); renderPanel(); }
+function renderPanel() {
+  $("camRow").replaceChildren(...Object.entries(CAMS).map(([k, c], i) => {
+    const b = document.createElement("button"); b.textContent = `${i + 1} ${c.name}${k === "tilted" ? ` ${view.pitch}°` : ""}`; b.className = view.cam === k ? "on" : "";
+    b.onclick = () => { setCam(k); canvas.focus(); }; return b;
+  }));
+  $("modeRow").replaceChildren(...[["1 on 1", 1, false], ["2 on 2", 2, false], ["Watch 2 on 2", 2, true]].map(([t, s, w]) => {
+    const b = document.createElement("button"); b.textContent = t; b.className = mode.size === s && mode.watch === w ? "on" : "";
+    b.onclick = () => { setMode(s, w); canvas.focus(); }; return b;
+  }));
+  $("camNote").textContent = `${CAMS[view.cam].note} Cursor: ${["on the floor", "at waist height, 4 ft up", "at rim height, 10 ft up"][view.plane]} (F).`;
+}
+let callKey = "";
+function renderBoard() {
+  const fl = G.flow;
+  $("s0").textContent = fl.score[0]; $("s1").textContent = fl.score[1];
+  $("dot0").style.background = SIDE[0]; $("dot1").style.background = SIDE[1];
+  $("clock").textContent = fl.winner !== null && fl.winner !== undefined ? "Final" : Math.ceil(fl.clock);
+  $("state").textContent = fl.phase === "dead" && fl.why ? fl.why : `${fl.offense ? "Away" : "Home"} ball`;
+  const r = G.ref, k = r ? `${r.t}|${r.what}` : "";
+  if (k !== callKey) { callKey = k; $("call").innerHTML = r ? `<strong>${r.what} (${r.by === 0 ? "Home" : r.by === 1 ? "Away" : ""})</strong>: ${r.why || ""}` : ""; }
+  $("call").classList.toggle("old", !!r && G.simT - r.t > 4);
+}
+
+// ---------- The loop ----------
+function resize() {
+  const w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
+  renderer.setSize(w, h, false); camera.aspect = w/h; camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", resize);
+let last = null, owed = 0;
+function frame(now) {
+  const dt = last === null ? 1/60 : Math.min(0.1, (now - last)/1000); last = now; owed += dt;
+  while (owed >= TICK) { mouseToFloor(); GM.step(G, tickInput()); owed -= TICK; }
+  aimCamera(dt); mouseToFloor();
+  const ball = ballAt();
+  drawBodies(ball);
+  ballMesh.visible = !!ball; if (ball) ballMesh.position.copy(V(ball.x, ball.y, ball.z));
+  const me = myBody(); ring.visible = !mode.watch; ring.position.copy(V(me.x, me.y, 0.02));
+  cursorMark.visible = !mode.watch && pointer.x !== undefined; cursorMark.position.copy(V(mouse.x, mouse.y, planeH() + 0.03));
+  cursorDrop.visible = cursorMark.visible && planeH() > 0;               // a line down to the floor spot the game gets
+  if (cursorDrop.visible) cursorDrop.geometry.setFromPoints([V(mouse.x, mouse.y, 0), V(mouse.x, mouse.y, planeH())]);
+  renderer.render(scene, camera);
+  renderBoard();
+  requestAnimationFrame(frame);
+}
+window.camTest = { game: null, view, setCam, setMode, camera, mouse, floorAxes, tickInput, figures, THREE };
+newGame(); resize(); renderPanel(); aimCamera(1);
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

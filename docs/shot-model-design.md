@@ -1366,6 +1366,24 @@ The context cutoffs, drive speeds and RIM\_CONTEST\_SIG now live in `sim/situati
 
 **Display:** the shot meter sits beside the cursor by default ("Shot meter follows the cursor"), or beside the player if the player unticks it. With it at the cursor, one player's in-play timing went from 94 ms typically off, nearly always late, to 37 ms off either way. Beside the cursor, the meter's release line is level with the cursor, so the bar reaches the cursor's height at the moment to let go, and aim and timing can be read in one place. It moves to the cursor's left where there is no room on the right. The choice is the player's own: it is remembered by their browser, is not one of the host's settings online, and applies only to their own shots.
 
+## Going to 3D: the camera test page
+
+The game will be drawn in 3D one day. The sim is already 3D underneath (the ball has a height, bodies have a standing reach and a jump), so the open question is the camera, and the camera decides how the mouse aims. [`prototype/camera-test.html`](../prototype/camera-test.html) is a throwaway for that question: the same game and the same input as the prototype, drawn with three.js in plain shapes (a capsule body, a head, two arms, two hands), with three cameras to switch between. It changes nothing in the game, and the 2D page is untouched. three.js 0.149 is kept in `prototype/vendor/`, so the page works opened from disk with no network; 0.149 is the last version with a plain-script build, and modules don't load from `file://`.
+
+- **1, tilted:** the prototype's overhead view tipped back, 50 ft from a spot 11 ft ahead of your player, the rim up the screen. **[** and **]** tilt it from 25° to straight down.
+- **2, behind:** low and behind your player, facing the rim with the ball and the ball without it. It turns round, eased, when the ball changes hands.
+- **3, broadcast:** from the sideline, high, following the ball up and down the floor. The rim is on the left.
+
+WASD is relative to the camera, snapped to the eight directions the game takes. The mouse is cast into the scene and meets a flat plane; the game gets the spot on the floor under that. **F** moves the plane from the floor to waist height (4 ft) to rim height (10 ft). The plane is capped 40 ft from your player, and a ray that misses it (pointing above the horizon) keeps the last spot. Mouse buttons, Shift and Space do what they do in the prototype. **1 on 1**, **2 on 2** and **Watch 2 on 2** start a new game; **N** restarts.
+
+What a first look showed:
+
+- **Only the tilted view aims naturally with the cursor on the floor.** From behind, the rim is above the floor's horizon, so pointing at it never meets the floor and the aim stays wherever it last was. From the sideline the floor under the rim is a thin strip, and the mouse mostly lands past the far sideline.
+- **From behind, a plane at rim height makes aiming work:** pointing at the rim puts the aim on the rim. It is the wrong plane for passing, which wants the floor, so a behind camera probably needs the aim taken from what is under the mouse (the rim, a teammate, the floor) rather than from one plane.
+- **From behind, your own body hides your defender** when they are straight in front of you, which is where they usually are. The camera would need to sit off to one side, or the body to fade.
+- **Broadcast is the best view for watching,** and the hardest to play from: left and right on the screen are toward and away from the rim, and depth on the floor is squashed.
+- **The tilted view keeps every control as it is,** and keeps the floor and the rim on screen together. It is the cheapest way to 3D; the other two need a new aiming scheme.
+
 ## Known gaps and roadmap
 
 Full physics is built, the game runs outside the page, and there is a first set of rules. Two players can now play each other online, with rollback so neither waits on the other. Next is playing it across a real connection, then the block model and frames.
