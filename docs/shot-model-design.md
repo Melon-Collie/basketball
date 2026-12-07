@@ -1024,7 +1024,7 @@ With the rules on, the prototype is a game: two sides take turns with the ball a
 - **Rebounding is by position and timing only.** Catching is automatic once the ball is in reach: the cursor plays no part. Every body is the same size and strength until frames, so a box-out can't be moved by anyone.
 - **A ball only comes loose once it has dropped below the rim.** A player already in the air has it the moment it does, so the first chance at most rebounds is at about 9 ft.
 - **The last free throw is never rebounded.** The other side simply takes the ball.
-- **14 seconds and 21 points** are starting values, as is the one-second grace after a check.
+- **14 seconds and 21 points** are starting values, as is the grace after a check: the ball can't be taken for 3 s, or until the handler does something (a step, a dribble, a shot or a fake, a pass, the post), whichever comes first. Standing still with it is safe for a moment, so a person can look around before starting, but not for long.
 - **The foul thresholds are first guesses:** how fast a hand has to be moving to count as a reach, how close to the shooter counts as on the arm, and how fast into a back is over it.
 - **Every possession starts from the same spot,** so the first few seconds can become routine.
 
@@ -1329,7 +1329,7 @@ The context cutoffs, drive speeds and RIM\_CONTEST\_SIG now live in `sim/situati
 | SHOT\_CLOCK / TARGET | 14 s / 21 | Game rules: time to get a shot off / points that win |
 | CHECK / FT\_LINE | 25.75 ft / 13.75 ft from the rim | Where a possession starts / where free throws are shot |
 | CATCH\_R / CATCH\_Z | 1.6 ft / 8.0 ft | A loose ball is caught inside this reach, below this height |
-| DEAD\_T / FT\_GAP / GRACE / REST\_T | 1.5 / 0.9 / 1.0 / 1.5 s | Pause after a whistle / between free throws / no steals after a check / a ball left lying is whistled dead |
+| DEAD\_T / FT\_GAP / GRACE / REST\_T | 1.5 / 0.9 / 3.0 / 1.5 s | Pause after a whistle / between free throws / no steals after a check, unless the handler does something first / a ball left lying is whistled dead |
 
 **Physics build** (in `sim/`):
 

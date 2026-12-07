@@ -121,7 +121,7 @@ const RULES = {
   CHECK: { x: 25, y: 31 },                           // where a possession starts: the top of the key, behind the arc
   FT_LINE: 13.75,                                    // the free-throw line, ft from the rim's center
   DEAD_T: 1.5, FT_GAP: 0.9,                          // pause after a whistle, and between free throws, s
-  GRACE: 1.0,                                        // the ball can't be taken this soon after a check
+  GRACE: 3.0,                                        // the ball can't be taken this soon after a check, or until the handler does something
   CATCH_R: 1.6, CATCH_Z: 8.0,                        // a loose ball is caught inside this reach and below this height, standing (placeholders until frames)
   TOUCH_LOCK: 0.35,                                  // a defender who got a hand to a shot can't also catch it this soon after
   REST_T: 1.5,                                       // a ball left lying this long is whistled dead
@@ -2549,6 +2549,9 @@ function step(input) {
   keys.u = live && !!off.u; keys.d = live && !!off.d; keys.l = live && !!off.l; keys.r = live && !!off.r; keys.post = live && !!off.post;   // nobody moves at the line or on a dead ball
   mouse.x = off.x; mouse.y = off.y;
   const was = human ? g.prev[side] : g.aiPrev, now = { shot: !!off.shot, gather: !!off.gather, pass: !!off.pass };
+  // the check-ball grace lasts until the handler does anything: a step, a dribble, a shot or a fake, a pass, the post
+  if (live && fl.on && fl.grace > 0 && (keys.u || keys.d || keys.l || keys.r || keys.post ||
+      (now.shot && !was.shot) || (now.gather && !was.gather) || (now.pass && !was.pass))) fl.grace = 0;
   if (live && now.gather && !was.gather) gather();
   if (now.shot && !was.shot) { if (live && fl.on && !ballFree()) handlerJump(); else if (live || ft) takeOff(); }
   if ((live || ft) && !now.shot && was.shot) releaseNow();

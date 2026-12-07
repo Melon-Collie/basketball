@@ -352,7 +352,7 @@ rtest("Dribbling the ball into a defender's hand loses it, and that ends the pos
   const g = game(11); g.params.sag = 3; floor(g);
   // dribbling on the spot with the ball out in front, and a defender who plays 3 ft off: it bounces into their hand
   check(until(g, AIM, dead, 8) && g.flow.why === "Stolen", describe(g));
-  check(g.stats.to === 1 && g.simT > RULES.GRACE, `turnovers ${g.stats.to}, ${g.simT.toFixed(2)} s in`);
+  check(g.stats.to === 1, `turnovers ${g.stats.to}, ${g.simT.toFixed(2)} s in`);   // the dribble ended the check-ball grace
   run(g, RULES.DEAD_T + 0.05);
   check(g.flow.offense === 1, describe(g));
   // standing off with the ball, the same defender's hand at rest never gets it (one that goes for the ball: see

@@ -23,7 +23,7 @@ Two people can play each other, 1 on 1 or 2 on 2 with an AI teammate each, by pi
   - `calibrate.js`: solves the noise settings against the design targets and writes `calibration.js`.
   - `calibration.js`: the generated settings, applied to the noise model when the prototype loads.
   - `measure.js`: reports make and block rates with defenders' hands in the simulation.
-  - `tests.js`, `tests-launch.js`, `tests-situation.js`, `tests-game.js`, `tests-rules.js`, `tests-rollback.js`, `tests-frame.js`, `tests-pass.js`, `tests-aio.js`, `tests-team.js`, `tests-screen.js`, `tests-hands.js`: physics tests, the launch continuity check, the situation rules, the game played from scripted input, the rules of a game, two-player play, frames, passing in the two against two, the AI with the ball, two against two with the AI, facing, screens and boxing out, and the defender's hand (swipes, the AI's swipe, the arm bar, fouls, and what each call says).
+  - `tests.js`, `tests-launch.js`, `tests-situation.js`, `tests-game.js`, `tests-rules.js`, `tests-rollback.js`, `tests-frame.js`, `tests-pass.js`, `tests-aio.js`, `tests-team.js`, `tests-screen.js`, `tests-hands.js`: physics tests, the launch continuity check, the situation rules, the game played from scripted input, the rules of a game, two-player play, frames, passing in the two against two, the AI with the ball, two against two with the AI, facing, screens and boxing out, and the defender's hand (swipes, the AI's swipe, the arm bar, fouls, what each call says, and the check-ball grace).
 
 ## Running the simulation
 

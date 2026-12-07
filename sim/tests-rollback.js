@@ -73,7 +73,7 @@ ltest("The side without the ball controls the on-ball defender: WASD moves, the 
   return `moved ${moved.toFixed(1)} ft in half a second`;
 });
 
-ltest("A swipe at the ball takes it, but not through the handler's body or inside the check-ball grace", () => {
+ltest("A swipe at the ball takes it, but not through the handler's body", () => {
   // the handler dribbles out to their right; the defender either stays in front and reaches across, or comes round to the
   // ball, the cursor on it, swiping (right click) whenever the hand is within 2 ft of it
   const reach = side => {
@@ -91,7 +91,6 @@ ltest("A swipe at the ball takes it, but not through the handler's body or insid
   const front = reach(false), beside = reach(true);
   check(front.at < 0, `reaching across from in front should not get it: taken ${front.at} s in`);
   check(beside.at >= 0 && beside.g.flow.why === "Stolen" && beside.g.stats.to === 1, `from the ball side: ${beside.g.flow.phase}, "${beside.g.flow.why}"`);
-  check(beside.at > GM.RULES.GRACE, `the steal came ${beside.at.toFixed(2)} s in, inside the grace`);
   return `from the ball side, taken ${beside.at.toFixed(1)} s in; from in front, never`;
 });
 
