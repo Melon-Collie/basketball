@@ -43,6 +43,8 @@
   #pad { top: 12px; left: 12px; max-width: min(430px, calc(100% - 24px)); }
   #pad h2 { margin: 0 0 6px; font-size: 14px; }
   #pad h2 span { color: var(--muted); font-weight: 400; }
+  #padRaw { margin: 0 0 6px; color: var(--muted); font: 11.5px/1.35 ui-monospace, monospace; overflow-wrap: anywhere; }
+  #padRaw:empty { display: none; }
   #pad .opt { display: flex; align-items: center; gap: 6px; margin: 5px 0; flex-wrap: wrap; }
   #pad .opt > span { color: var(--muted); font-size: 12.5px; min-width: 96px; }
   #pad input[type=range] { width: 110px; }
@@ -64,6 +66,7 @@
 <p class="panel" id="call" aria-live="polite"></p>
 <div class="panel" id="pad">
   <h2>Controller <span id="padState"></span></h2>
+  <p id="padRaw"></p>
   <div id="padOpts"></div>
   <details><summary>Buttons</summary><table id="padMap"></table></details>
 </div>
@@ -415,7 +418,7 @@ try { Object.assign(opt, JSON.parse(localStorage.getItem("camTest.pad") || "{}")
 const saveOpt = () => { try { localStorage.setItem("camTest.pad", JSON.stringify(opt)); } catch (e) { /* not remembered */ } };
 const DEAD = 0.18, AIR_R = 3.6, DEF_R = 3.5, AIM_K = 0.35, EASE_T = 0.06;
 const pad = { active: false, id: "", ls: { x: 0, y: 0 }, rs: { x: 0, y: 0 }, rsE: { x: 0, y: 0 }, shot: false, pass: false, gather: false, post: false,
-              rt: { down: false, armed: true, peak: 0 }, was: {}, fake: null };
+              rt: { down: false, armed: true, peak: 0 }, was: {}, fake: null, index: -1, count: 0, blocked: false };
 function padOff() { if (pad.active) { pad.active = false; renderPad(); } }
 // A stick with its dead middle taken out: nothing inside DEAD, then 0 to 1 from there to the edge.
 function stick(x, y) {
@@ -431,11 +434,38 @@ function trigger(st, v) {
   else { st.peak = Math.max(st.peak, v); if (v < 0.25 || v < st.peak - 0.25) st.down = false; }
   return st.down;
 }
+// Which device to read. A browser can list several things as gamepads (a headset, a wheel, a virtual one), and the
+// first is not always the one in your hands: it is the one a button is being pressed on, or a stick pushed, and it
+// stays that one until another is used while it is at rest. Before any is used, one the browser has laid out in the
+// standard way is the guess.
+const btnV = (src, i) => { const b = src.buttons[i]; return b ? (typeof b === "number" ? b : Math.max(b.value || 0, b.pressed ? 1 : 0)) : 0; };
+const busy = src => src.buttons.some((b, i) => btnV(src, i) > 0.5) || Math.hypot(src.axes[0] || 0, src.axes[1] || 0) > 0.5 || Math.hypot(src.axes[2] || 0, src.axes[3] || 0) > 0.5;
+function pickPad() {
+  if (pad.fake) return pad.fake;
+  let list = [];
+  try { list = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(p => p && p.connected); } catch (e) { pad.blocked = true; }   // a page that is not allowed to read them
+  pad.count = list.length;
+  const cur = list.find(p => p.index === pad.index);
+  if (cur && busy(cur)) return cur;
+  const other = list.find(p => p !== cur && busy(p));
+  if (other) { pad.index = other.index; return other; }
+  if (cur) return cur;
+  const guess = list.slice().sort((a, b) => (b.mapping === "standard") - (a.mapping === "standard"))[0];
+  if (guess) pad.index = guess.index;
+  return guess;
+}
+// What the browser says the device is doing, as it says it: for when it is not doing what it should.
+function padRaw(src) {
+  const n = x => (x || 0).toFixed(2), down = src.buttons.map((b, i) => btnV(src, i) > 0.5 ? i : -1).filter(i => i >= 0);
+  return `${src.id || "unnamed"} · layout: ${src.mapping || "not standard"} · ${src.axes.length} axes, ${src.buttons.length} buttons` +
+         ` · L ${n(src.axes[0])}, ${n(src.axes[1])} · R ${n(src.axes[2])}, ${n(src.axes[3])} · RT ${n(btnV(src, 7))} · down: ${down.join(" ") || "none"}`;
+}
 function pollPad(dt) {
-  const src = pad.fake || [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(p => p && p.connected).sort((a, b) => (b.mapping === "standard") - (a.mapping === "standard"))[0];
-  if (!src) { if (pad.id) { pad.id = ""; pad.active = false; renderPad(); } return; }
+  const src = pickPad();
+  if (!src) { if (pad.id) { pad.id = ""; pad.active = false; renderPad(); } $("padRaw").textContent = pad.blocked ? "This page is not allowed to read controllers here." : ""; return; }
   if (pad.id !== src.id) { pad.id = src.id; renderPad(); }
-  const v = i => { const b = src.buttons[i]; return b ? (typeof b === "number" ? b : Math.max(b.value || 0, b.pressed ? 1 : 0)) : 0; };
+  $("padRaw").textContent = padRaw(src);
+  const v = i => btnV(src, i);
   pad.ls = stick(src.axes[0], src.axes[1]); pad.rs = stick(src.axes[2], src.axes[3]);
   const k = 1 - Math.exp(-dt/EASE_T); pad.rsE.x += (pad.rs.x - pad.rsE.x)*k; pad.rsE.y += (pad.rs.y - pad.rsE.y)*k;
   const rt = trigger(pad.rt, v(7)), rb = v(5) > 0.5, a = v(0) > 0.5;
@@ -485,7 +515,7 @@ function padInput() {
            shot: pad.shot, gather: pad.gather, post: pad.post, pass: pad.pass };
 }
 function renderPad() {
-  $("padState").textContent = !pad.id ? "· none found: press a button on it" : pad.active ? "· in use" : "· connected; the mouse and keys are in use";
+  $("padState").textContent = !pad.id ? "· none found: click the page, then press a button on it" : pad.active ? "· in use" : "· connected; the mouse and keys are in use";
   const rows = Object.entries(OPTS).map(([key, o]) => {
     const row = document.createElement("div"); row.className = "opt"; row.title = o.why;
     const name = document.createElement("span"); name.textContent = o.name; row.append(name);
