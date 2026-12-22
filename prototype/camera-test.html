@@ -12,7 +12,9 @@
     3  broadcast  from the sideline, following the ball
   WASD is relative to the camera. The cursor is where the mouse points on the floor; F moves that plane to waist
   height, then rim height, and the game gets the spot on the floor under it.
-  Nothing here changes the game. window.camTest exposes the game, the camera and the input for scripted checks.
+  It is also where a controller is tried (see "A controller" in the design doc): the sticks are relative to the
+  camera, the right one stands in for the cursor, and the panel at the top left switches between ways of doing it.
+  window.camTest exposes the game, the camera and the input for scripted checks.
 -->
 <style>
   :root { --ink: #F3F5F7; --muted: #A9B4BF; --panel: rgba(14, 20, 27, .78); --accent: #F2A33A; }
@@ -37,6 +39,17 @@
   button.on { background: var(--accent); color: #1B1206; border-color: var(--accent); font-weight: 600; }
   #cams p { margin: 4px 0 0; color: var(--muted); font-size: 12.5px; }
   #cams kbd { font: 12px ui-monospace, monospace; background: rgba(255,255,255,.12); border-radius: 4px; padding: 0 4px; color: var(--ink); }
+  #hud { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #pad { top: 12px; left: 12px; max-width: min(430px, calc(100% - 24px)); }
+  #pad h2 { margin: 0 0 6px; font-size: 14px; }
+  #pad h2 span { color: var(--muted); font-weight: 400; }
+  #pad .opt { display: flex; align-items: center; gap: 6px; margin: 5px 0; flex-wrap: wrap; }
+  #pad .opt > span { color: var(--muted); font-size: 12.5px; min-width: 96px; }
+  #pad input[type=range] { width: 110px; }
+  #pad table { border-collapse: collapse; margin-top: 8px; font-size: 12.5px; }
+  #pad th { text-align: left; color: var(--muted); font-weight: 400; padding: 1px 10px 1px 0; white-space: nowrap; }
+  #pad td { padding: 1px 0; }
+  #pad details summary { cursor: pointer; color: var(--muted); font-size: 12.5px; margin-top: 6px; }
   @media (max-width: 640px) { #board { gap: 10px; padding: 8px 10px; } #board .score { font-size: 20px; } }
 </style>
 </head>
@@ -47,12 +60,18 @@
   <div class="clock"><b id="clock">14</b><span id="state"></span></div>
   <div class="side"><span class="score" id="s1">0</span><span>Away</span><span class="dot" id="dot1"></span></div>
 </div>
+<canvas id="hud"></canvas>
 <p class="panel" id="call" aria-live="polite"></p>
+<div class="panel" id="pad">
+  <h2>Controller <span id="padState"></span></h2>
+  <div id="padOpts"></div>
+  <details><summary>Buttons</summary><table id="padMap"></table></details>
+</div>
 <div class="panel" id="cams">
   <div class="row" id="camRow"></div>
   <div class="row" id="modeRow"></div>
   <p id="camNote"></p>
-  <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move, relative to the camera · mouse aims, left button jumps and shoots · <kbd>Shift</kbd> dribble or gather · <kbd>Space</kbd> post, screen, box out · right button passes (on defense: swipe) · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> camera · <kbd>[</kbd><kbd>]</kbd> tilt · <kbd>F</kbd> cursor plane · <kbd>N</kbd> new game</p>
+  <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move, relative to the camera · mouse aims, left button jumps and shoots · <kbd>Shift</kbd> dribble or gather · <kbd>Space</kbd> post, screen, box out · right button passes (on defense: swipe) · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> camera · <kbd>[</kbd><kbd>]</kbd> tilt · <kbd>F</kbd> cursor plane · <kbd>N</kbd> new game. A controller's buttons are at the top left.</p>
 </div>
 
 <script src="vendor/three-0.149.0.min.js"></script>
@@ -84,6 +103,7 @@ function newGame() {
   if (mode.size === 2) GM.setMates(G, true); else GM.setDefender(G, "rimOn", false);   // one on one: you and your man
   if (mode.watch) GM.setWatch(G, true);
   window.camTest.game = G;
+  applyOpts();
   look.clear();
 }
 // Your player: whoever of side 0 is "main" (on the ball, or guarding it). Watching, the camera has the handler.
@@ -272,7 +292,8 @@ function aimCamera(dt) {
   const target = mode.watch ? ball : me;
   if (!view.focus) view.focus = { x: target.x, y: target.y };
   // your own shot holds the camera still, as the 2D page does: the cursor is your aim, so the court mustn't slide under it
-  view.hold = !mode.watch && G.shot.state === "shooting" && me === G.P;
+  // (a stick is relative to the body, so with a controller the camera goes on following)
+  view.hold = !mode.watch && !pad.active && G.shot.state === "shooting" && me === G.P;
   if (!view.hold) { view.focus.x = ease(view.focus.x, target.x, dt, 0.06); view.focus.y = ease(view.focus.y, target.y, dt, 0.06); }
   const F = view.focus;
   let pos, at, fov = 45;
@@ -331,6 +352,7 @@ function mouseToFloor() {
   mouse.x = x; mouse.y = y;
 }
 function tickInput() {
+  if (pad.active) return padInput();
   const { f, r } = floorAxes();
   let vx = 0, vy = 0;
   if (held.w) { vx += f.x; vy += f.y; } if (held.s) { vx -= f.x; vy -= f.y; }
@@ -341,10 +363,13 @@ function tickInput() {
   tapped.shot = tapped.gather = tapped.pass = false;
   return input;
 }
-canvas.addEventListener("pointermove", e => { pointer.x = e.clientX; pointer.y = e.clientY; });
+canvas.addEventListener("pointermove", e => {
+  if (pointer.x !== undefined && Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) > 3) padOff();   // the mouse takes over again once it really moves
+  pointer.x = e.clientX; pointer.y = e.clientY;
+});
 canvas.addEventListener("pointerdown", e => {
   if (e.button !== 0 && e.button !== 2) return;
-  canvas.focus({ preventScroll: true }); pointer.x = e.clientX; pointer.y = e.clientY;
+  canvas.focus({ preventScroll: true }); pointer.x = e.clientX; pointer.y = e.clientY; padOff();
   if (e.button === 0) held.shot = tapped.shot = true; else held.pass = tapped.pass = true;
   e.preventDefault();
 });
@@ -354,7 +379,7 @@ const KEYS = { KeyW: "w", ArrowUp: "w", KeyS: "s", ArrowDown: "s", KeyA: "a", Ar
 window.addEventListener("keydown", e => {
   if (e.key === "Shift") { if (!e.repeat) held.gather = tapped.gather = true; return; }
   if (e.code === "Space") { e.preventDefault(); held.post = true; return; }
-  if (KEYS[e.code]) { held[KEYS[e.code]] = true; e.preventDefault(); return; }
+  if (KEYS[e.code]) { held[KEYS[e.code]] = true; e.preventDefault(); padOff(); return; }
   if (e.repeat) return;
   if (e.key === "1") setCam("tilted"); else if (e.key === "2") setCam("behind"); else if (e.key === "3") setCam("broadcast");
   else if (e.key === "[") { view.pitch = clamp(view.pitch - 5, 25, 90); renderPanel(); }
@@ -368,6 +393,185 @@ window.addEventListener("keyup", e => {
   if (KEYS[e.code]) held[KEYS[e.code]] = false;
 });
 window.addEventListener("blur", () => { for (const k of Object.keys(held)) held[k] = false; });
+
+// ---------- A controller ----------
+// Both thumbs stay on the sticks; the game's four buttons are the triggers and bumpers.
+//   left stick   move, by how far it is pushed
+//   right stick  the cursor: the ball hand with the ball, your hand on defense, the way you face off the ball. It is
+//                read relative to your body, in the camera's directions. It also aims a pass, by its direction alone.
+//   RT  jump and shoot      RB  pass (on defense: swipe; off the ball: call for it)
+//   LB  gather or dribble (without the ball: face it)      LT  post up, screen, box out
+// Whichever of the controller and the mouse and keys was used last is the one being read, as in Mitts.
+// opt holds what is being tried; the panel changes it and the browser remembers it.
+const OPTS = {
+  shoot: { name: "Shoot on", why: "Which button's let-go is crisp enough to time a release.", of: [["rt", "RT"], ["rb", "RB"], ["a", "A"]] },
+  hand: { name: "Right stick", why: "Raw: the hand is where the stick is. Eased: it follows, smoothed over about 60 ms.", of: [["raw", "Raw"], ["eased", "Eased"]] },
+  aim: { name: "Jumper aim", why: "Auto: from range the shot is aimed for you and only the timing is yours. Stick: point the right stick at the rim as well.", of: [["auto", "Auto"], ["stick", "Stick"]] },
+  passStick: { name: "Pass aimed by", why: "The stick whose direction the pass takes as it leaves. With it at rest the pass goes the way you face.", of: [["right", "Right stick"], ["left", "Left stick"]] },
+  move: { name: "Left stick", why: "Analog: how far it is pushed is how fast you go. 8-way: all or nothing, as the keys are.", of: [["analog", "Analog"], ["eight", "8-way"]] },
+};
+const opt = { shoot: "rt", hand: "raw", aim: "auto", passStick: "right", move: "analog", range: 10, magnet: 0 };
+try { Object.assign(opt, JSON.parse(localStorage.getItem("camTest.pad") || "{}")); } catch (e) { /* nothing remembered */ }
+const saveOpt = () => { try { localStorage.setItem("camTest.pad", JSON.stringify(opt)); } catch (e) { /* not remembered */ } };
+const DEAD = 0.18, AIR_R = 3.6, DEF_R = 3.5, AIM_K = 0.35, EASE_T = 0.06;
+const pad = { active: false, id: "", ls: { x: 0, y: 0 }, rs: { x: 0, y: 0 }, rsE: { x: 0, y: 0 }, shot: false, pass: false, gather: false, post: false,
+              rt: { down: false, armed: true, peak: 0 }, was: {}, fake: null };
+function padOff() { if (pad.active) { pad.active = false; renderPad(); } }
+// A stick with its dead middle taken out: nothing inside DEAD, then 0 to 1 from there to the edge.
+function stick(x, y) {
+  const l = Math.hypot(x || 0, y || 0);
+  if (l < DEAD) return { x: 0, y: 0 };
+  const m = Math.min(1, (l - DEAD)/(1 - DEAD));
+  return { x: x/l*m, y: y/l*m };
+}
+// A trigger as a button. It is down past half way, and up again as soon as it has come a quarter of the way back
+// from as far as it was pulled: waiting for it to come all the way out would make every release late.
+function trigger(st, v) {
+  if (!st.down) { if (v < 0.3) st.armed = true; if (st.armed && v > 0.5) { st.down = true; st.armed = false; st.peak = v; } }
+  else { st.peak = Math.max(st.peak, v); if (v < 0.25 || v < st.peak - 0.25) st.down = false; }
+  return st.down;
+}
+function pollPad(dt) {
+  const src = pad.fake || [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(p => p && p.connected).sort((a, b) => (b.mapping === "standard") - (a.mapping === "standard"))[0];
+  if (!src) { if (pad.id) { pad.id = ""; pad.active = false; renderPad(); } return; }
+  if (pad.id !== src.id) { pad.id = src.id; renderPad(); }
+  const v = i => { const b = src.buttons[i]; return b ? (typeof b === "number" ? b : Math.max(b.value || 0, b.pressed ? 1 : 0)) : 0; };
+  pad.ls = stick(src.axes[0], src.axes[1]); pad.rs = stick(src.axes[2], src.axes[3]);
+  const k = 1 - Math.exp(-dt/EASE_T); pad.rsE.x += (pad.rs.x - pad.rsE.x)*k; pad.rsE.y += (pad.rs.y - pad.rsE.y)*k;
+  const rt = trigger(pad.rt, v(7)), rb = v(5) > 0.5, a = v(0) > 0.5;
+  pad.shot = opt.shoot === "rt" ? rt : opt.shoot === "rb" ? rb : a;
+  pad.pass = opt.shoot === "rb" ? rt : rb;
+  pad.gather = v(4) > 0.5; pad.post = v(6) > 0.5;
+  // the page's own buttons: the D-pad for the camera, Start for a new game
+  const now = { left: v(14) > 0.5, right: v(15) > 0.5, up: v(12) > 0.5, down: v(13) > 0.5, start: v(9) > 0.5 }, hit = n => now[n] && !pad.was[n];
+  const cams = Object.keys(CAMS), at = cams.indexOf(view.cam);
+  if (hit("left")) setCam(cams[(at + cams.length - 1) % cams.length]);
+  if (hit("right")) setCam(cams[(at + 1) % cams.length]);
+  if (hit("up")) { view.pitch = clamp(view.pitch + 5, 25, 90); renderPanel(); }
+  if (hit("down")) { view.pitch = clamp(view.pitch - 5, 25, 90); renderPanel(); }
+  if (hit("start")) newGame();
+  pad.was = now;
+  const used = Math.hypot(pad.ls.x, pad.ls.y) > 0.4 || Math.hypot(pad.rs.x, pad.rs.y) > 0.4 || pad.shot || pad.pass || pad.gather || pad.post || Object.values(now).some(Boolean);
+  if (used && !pad.active) { pad.active = true; for (const k of Object.keys(held)) held[k] = false; renderPad(); }
+}
+// One tick's input from the controller. The sticks are turned into the court's directions by the camera; the right
+// one is then made into a cursor, a spot near your body, because a cursor is what the game reads a hand from.
+function padInput() {
+  const { f, r } = floorAxes(), court = s => ({ x: r.x*s.x - f.x*s.y, y: r.y*s.x - f.y*s.y });
+  const L = court(pad.ls), R0 = court(pad.rs), R = court(opt.hand === "eased" ? pad.rsE : pad.rs), rm = Math.hypot(R.x, R.y);
+  const me = myBody(), at = k => ({ x: me.x + R.x*k, y: me.y + R.y*k });
+  let c, look = false;
+  if (me === G.P) {
+    const up = G.shot.state === "shooting";
+    if (up && !G.shot.finish) {                                       // from range the cursor is the aim
+      if (opt.aim === "auto") c = { x: HOOP.x, y: HOOP.y };
+      else if (Math.hypot(R0.x, R0.y) < 1e-3) c = { x: me.x, y: me.y };   // not pointing anywhere: not aiming
+      else {                                                          // however far off the rim the stick points, AIM_K of that is how far off the aim is
+        const rimA = Math.atan2(HOOP.y - me.y, HOOP.x - me.x), off = Math.atan2(R0.y, R0.x) - rimA, a = rimA + Math.atan2(Math.sin(off), Math.cos(off))*AIM_K;
+        const d = Math.hypot(HOOP.x - me.x, HOOP.y - me.y); c = { x: me.x + Math.cos(a)*d, y: me.y + Math.sin(a)*d };
+      }
+    } else if (up) c = rm > 0 ? at(AIR_R) : { x: HOOP.x, y: HOOP.y };   // a finish: the stick is the ball; at rest it goes up at the rim
+    else c = at(opt.range);                                           // the ball hand: at rest the ball is in tight
+  } else if (me === G.T) { c = at(opt.range); look = rm > 0; }        // off the ball: the way to face
+  else if (rm > 0) c = at(DEF_R);                                     // on defense: the hand, reaching
+  else {                                                              // at rest: a hand up at the ball handler
+    const dx = G.P.x - me.x, dy = G.P.y - me.y, d = Math.hypot(dx, dy) || 1; c = { x: me.x + dx/d*0.7, y: me.y + dy/d*0.7 };
+  }
+  mouse.x = c.x; mouse.y = c.y;
+  const aim = opt.passStick === "right" ? R0 : L, lm = Math.hypot(L.x, L.y), go = lm > 0.5;
+  const eight = opt.move === "eight";
+  return { u: eight && go && L.y/lm < -0.38, d: eight && go && L.y/lm > 0.38, l: eight && go && L.x/lm < -0.38, r: eight && go && L.x/lm > 0.38,
+           ...(eight ? {} : { mx: L.x, my: L.y }), x: c.x, y: c.y, px: aim.x, py: aim.y, look,
+           shot: pad.shot, gather: pad.gather, post: pad.post, pass: pad.pass };
+}
+function renderPad() {
+  $("padState").textContent = !pad.id ? "· none found: press a button on it" : pad.active ? "· in use" : "· connected; the mouse and keys are in use";
+  const rows = Object.entries(OPTS).map(([key, o]) => {
+    const row = document.createElement("div"); row.className = "opt"; row.title = o.why;
+    const name = document.createElement("span"); name.textContent = o.name; row.append(name);
+    for (const [val, label] of o.of) {
+      const b = document.createElement("button"); b.textContent = label; b.className = opt[key] === val ? "on" : "";
+      b.onclick = () => { opt[key] = val; saveOpt(); renderPad(); }; row.append(b);
+    }
+    return row;
+  });
+  const slider = (key, name, why, min, max, step, unit, apply) => {
+    const row = document.createElement("div"); row.className = "opt"; row.title = why;
+    const label = document.createElement("span"); label.textContent = name;
+    const input = document.createElement("input"), out = document.createElement("span");
+    Object.assign(input, { type: "range", min, max, step, value: opt[key] }); input.setAttribute("aria-label", name);
+    out.textContent = `${opt[key]}${unit}`; out.style.minWidth = "0";
+    input.oninput = () => { opt[key] = +input.value; out.textContent = `${opt[key]}${unit}`; saveOpt(); if (apply) apply(); };
+    row.append(label, input, out); return row;
+  };
+  rows.push(slider("range", "Hand range", "How far from your body a full push of the right stick puts the cursor, with the ball on the floor. The ball is out furthest, and fastest, at 10 ft.", 4, 12, 1, " ft"));
+  rows.push(slider("magnet", "Pass magnetism", "How far a pass is bent toward where your teammate will be, if it was aimed within 6 ft of there. At 0 it goes exactly where it was aimed.", 0, 100, 10, "%", applyOpts));
+  $("padOpts").replaceChildren(...rows);
+  const shoot = { rt: "RT", rb: "RB", a: "A" }[opt.shoot], passB = opt.shoot === "rb" ? "RT" : "RB";
+  const map = [["", "With the ball", "On defense", "Off the ball"],
+    ["Left stick", "Move", "Move", "Move"],
+    ["Right stick", "Ball hand; the ball, at the rim", "Your hand, and facing", "Facing"],
+    [shoot, "Jump, shoot; tap: fake", "Jump", "Jump"],
+    [passB, "Pass: tap, double, hold", "Swipe", "Call for it"],
+    ["LB", "Gather or dribble", "Face the ball", "Face the ball"],
+    ["LT", "Post up", "Box out", "Screen"],
+    ["D-pad, Start", "Camera and tilt; new game", "", ""]];
+  $("padMap").replaceChildren(...map.map((cells, i) => { const tr = document.createElement("tr"); tr.append(...cells.map((t, j) => { const c = document.createElement(i === 0 || j === 0 ? "th" : "td"); c.textContent = t; if (j) c.style.paddingRight = "10px"; return c; })); return tr; }));
+}
+function applyOpts() { if (G) G.params.passAssist = opt.magnet; }
+window.addEventListener("gamepadconnected", () => renderPad());
+window.addEventListener("gamepaddisconnected", () => renderPad());
+
+// ---------- The shot meter and what the game says ----------
+// Drawn flat over the scene, beside your player. The meter is the 2D page's: it fills from the press until the feet
+// come down, with the release line across it and, after the let-go, a mark where the ball went and how far off it was.
+const hud = $("hud"), hctx = hud.getContext("2d");
+const MAKE = "#3DBE82", MISS = "#EE6474";
+function onScreen(x, y, z) {
+  const v = V(x, y, z).project(camera);
+  return { x: (v.x + 1)/2*hud.width, y: (1 - v.y)/2*hud.height, ok: v.z < 1 };
+}
+function drawHud() {
+  const dpr = hud.width/(hud.clientWidth || 1), c = hctx, C = GM.C, sh = G.shot, P = G.P;
+  c.clearRect(0, 0, hud.width, hud.height);
+  for (const o of G.fx) if (o.kind === "text") {
+    const at = o.x !== undefined ? onScreen(o.x, o.y, 8.5) : onScreen(HOOP.x, HOOP.y, 13);
+    if (!at.ok) continue;
+    c.save(); c.globalAlpha = 1 - o.t/1.1; c.font = `700 ${Math.round(20*dpr)}px system-ui, sans-serif`; c.textAlign = "center";
+    c.lineWidth = 4*dpr; c.strokeStyle = "rgba(0,0,0,.55)"; c.fillStyle = "#FFFFFF";
+    c.strokeText(o.text, at.x, at.y - o.t*14*dpr); c.fillText(o.text, at.x, at.y - o.t*14*dpr); c.restore();
+  }
+  const up = sh.state === "shooting", flash = G.meterFlash;
+  if (mode.watch || !(up || flash) || !(P.main && P.side === 0)) return;
+  const line = up ? sh.line : flash.line, quick = up ? sh.quick : flash.quick, perf = quick ? C.FL_PERFECT : C.PERFECT_MS;
+  const near = up ? (sh.finish ? 1 : 1 - clamp((GM.frame(P).dist - C.NEAR0)/(C.NEAR1 - C.NEAR0), 0, 1)) : flash.near, far = 1 - near;
+  const top = C.LOAD + P.riseMs, max = C.LOAD + 2*P.riseMs, showT = up ? sh.t : flash.at, mark = near >= 0.5 ? top : line;
+  const mh = 150*dpr, mw = 18*dpr, at = onScreen(P.x, P.y, 4.5);
+  const mx = clamp(at.x + 70*dpr, 8*dpr, hud.width - mw - 8*dpr), mtop = clamp(at.y - mh*0.6, 8*dpr, hud.height - mh - 8*dpr);
+  const alpha = up ? 1 : Math.min(1, flash.t/0.3), yOf = t => mtop + mh*(1 - clamp(t, 0, max)/max);
+  c.save(); c.globalAlpha = alpha;
+  c.fillStyle = "rgba(14,20,27,.8)"; c.fillRect(mx, mtop, mw, mh);
+  c.fillStyle = "#FFFFFF"; c.globalAlpha = alpha*0.16; c.fillRect(mx, yOf(C.LOAD), mw, mtop + mh - yOf(C.LOAD));   // the legs loading: nothing to let go yet
+  const dz = G.params.tAssist + perf;
+  c.fillStyle = MAKE; c.globalAlpha = alpha*0.35*far; c.fillRect(mx, yOf(line + dz), mw, yOf(line - dz) - yOf(line + dz));
+  c.globalAlpha = alpha*far; c.fillRect(mx, yOf(line + perf), mw, yOf(line - perf) - yOf(line + perf));
+  const white = near >= 0.5 ? Math.min(showT, top) : showT;
+  c.fillStyle = "#FFFFFF"; c.globalAlpha = alpha*0.85; c.fillRect(mx + mw*0.2, yOf(white), mw*0.6, mtop + mh - yOf(white));
+  if (near >= 0.5 && showT > top) { c.fillStyle = MISS; c.globalAlpha = alpha; c.fillRect(mx + mw*0.2, yOf(showT), mw*0.6, yOf(top) - yOf(showT)); }   // at the rim, past the top is a hang
+  c.strokeStyle = "#FFFFFF"; c.lineWidth = Math.max(1, 1.5*dpr); c.globalAlpha = alpha;
+  c.beginPath(); c.moveTo(mx - 5*dpr, yOf(mark)); c.lineTo(mx + mw + 5*dpr, yOf(mark)); c.stroke();
+  if (!up) {
+    const good = Math.abs(flash.e) <= dz;
+    c.fillStyle = far < 0.5 ? "#FFFFFF" : good ? MAKE : MISS;
+    c.fillRect(mx - 6*dpr, yOf(showT) - 2*dpr, mw + 12*dpr, 4*dpr);
+    if (far >= 0.5) {                                                 // how far off the let-go was: what a trigger or a bumper is being judged on
+      const ms = Math.round(flash.e), text = Math.abs(flash.e) <= perf ? "Perfect" : `${Math.abs(ms)} ms ${ms < 0 ? "early" : "late"}`;
+      c.font = `600 ${Math.round(14*dpr)}px system-ui, sans-serif`; c.textAlign = "left"; c.lineWidth = 3*dpr; c.strokeStyle = "rgba(0,0,0,.55)";
+      c.strokeText(text, mx + mw + 12*dpr, yOf(showT) + 5*dpr); c.fillText(text, mx + mw + 12*dpr, yOf(showT) + 5*dpr);
+    }
+  }
+  c.restore();
+}
 
 // ---------- Panels ----------
 function setCam(name) { view.cam = name; view.yaw = null; renderPanel(); }
@@ -399,26 +603,30 @@ function renderBoard() {
 function resize() {
   const w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
   renderer.setSize(w, h, false); camera.aspect = w/h; camera.updateProjectionMatrix();
+  const dpr = Math.min(2, window.devicePixelRatio || 1); hud.width = Math.round(w*dpr); hud.height = Math.round(h*dpr);
 }
 window.addEventListener("resize", resize);
 let last = null, owed = 0;
 function frame(now) {
   const dt = last === null ? 1/60 : Math.min(0.1, (now - last)/1000); last = now; owed += dt;
-  while (owed >= TICK) { mouseToFloor(); GM.step(G, tickInput()); owed -= TICK; }
-  aimCamera(dt); mouseToFloor();
+  pollPad(dt);
+  while (owed >= TICK) { if (!pad.active) mouseToFloor(); GM.step(G, tickInput()); owed -= TICK; }
+  aimCamera(dt); if (!pad.active) mouseToFloor();
   const ball = ballAt();
   drawBodies(ball);
   ballMesh.visible = !!ball; if (ball) ballMesh.position.copy(V(ball.x, ball.y, ball.z));
   const me = myBody(); ring.visible = !mode.watch; ring.position.copy(V(me.x, me.y, 0.02));
-  cursorMark.visible = !mode.watch && pointer.x !== undefined; cursorMark.position.copy(V(mouse.x, mouse.y, planeH() + 0.03));
-  cursorDrop.visible = cursorMark.visible && planeH() > 0;               // a line down to the floor spot the game gets
+  const ch = pad.active ? 0 : planeH();                                    // a stick's cursor is a spot on the floor by your body
+  cursorMark.visible = !mode.watch && (pad.active || pointer.x !== undefined); cursorMark.position.copy(V(mouse.x, mouse.y, ch + 0.03));
+  cursorDrop.visible = cursorMark.visible && ch > 0;               // a line down to the floor spot the game gets
   if (cursorDrop.visible) cursorDrop.geometry.setFromPoints([V(mouse.x, mouse.y, 0), V(mouse.x, mouse.y, planeH())]);
   renderer.render(scene, camera);
+  drawHud();
   renderBoard();
   requestAnimationFrame(frame);
 }
-window.camTest = { game: null, view, setCam, setMode, camera, mouse, floorAxes, tickInput, figures, THREE };
-newGame(); resize(); renderPanel(); aimCamera(1);
+window.camTest = { game: null, view, setCam, setMode, camera, mouse, floorAxes, tickInput, figures, THREE, pad, opt, renderPad };
+newGame(); resize(); renderPanel(); renderPad(); aimCamera(1);
 requestAnimationFrame(frame);
 })();
 </script>

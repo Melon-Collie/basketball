@@ -431,7 +431,7 @@ A body on defense faces one way, and which way is a choice that costs something.
 
 **The AI faces too,** and pays the same. It watches the ball (in flight, where the ball is; otherwise the handler where it saw them a reaction time ago, as everything else it does), and opens its hips toward where it is going, up to the edge of full speed, so a slide stays a slide. More than 5 ft from where it wants to be, and needing to turn more than 2 rad from the ball, it turns and runs. Boxing out, its back is to the one it boxes. Without the hip opening its retreats were backpedals, at 0.8 of its speed, and the post spin test came out marginal; with it, the AI's numbers are back where they were (see Balance, below).
 
-**On offense** facing is unchanged: the handler's facing is the game's (dribble, pivot, gather steps, the post), and the player off the ball has none except while screening.
+**On offense** the handler's facing is the game's (dribble, pivot, gather steps, the post). A person off the ball faces nothing, and runs any way at full speed, until they choose to: holding the gather button turns them to the ball, and a controller's right stick turns them the way it is pushed. That is a defender's facing with the same costs (the turn takes its time, and going away from the way they face is the slower backpedal), and it starts from the way they were running. Let go and it is gone. A catch does not yet depend on it. A mouse's cursor is not a facing off the ball, since it is always somewhere; the input says when its cursor is one (`look`).
 
 ## Screens and boxing out
 
@@ -1366,6 +1366,36 @@ The context cutoffs, drive speeds and RIM\_CONTEST\_SIG now live in `sim/situati
 
 **Display:** the shot meter sits beside the cursor by default ("Shot meter follows the cursor"), or beside the player if the player unticks it. With it at the cursor, one player's in-play timing went from 94 ms typically off, nearly always late, to 37 ms off either way. Beside the cursor, the meter's release line is level with the cursor, so the bar reaches the cursor's height at the moment to let go, and aim and timing can be read in one place. It moves to the cursor's left where there is no room on the right. The choice is the player's own: it is remembered by their browser, is not one of the host's settings online, and applies only to their own shots.
 
+## A controller
+
+The game is going to be played on a controller: friends on a couch or online, each with one player. A mouse aims at a spot on the floor, which ties every control to the camera; two sticks don't, which is most of why the game can go 3D at all. The camera test page (below) is where the scheme is tried, against the same game. Nothing here is settled until hands have been on it.
+
+Both thumbs stay on the sticks, and the game's four buttons are the triggers and bumpers.
+
+| Input | With the ball | On defense | Off the ball on offense |
+| --- | --- | --- | --- |
+| Left stick | Move, pivot, steer gather steps, lean at takeoff | Move | Move |
+| Right stick | The ball hand; in the air at the rim, the ball; aims a pass | Your hand, and where you face | Where you face |
+| RT | Hold to jump, let go to shoot, tap to pump fake | Jump | Jump |
+| RB | Pass: tap, double tap, hold | Swipe | Call for the ball |
+| LB | Gather, or put the ball on the floor | Face the ball | Face the ball |
+| LT | Post up | Box out | Set a screen |
+
+- **The right stick is the cursor.** The page turns it into a spot near your body, in the camera's directions, and the game reads a hand from that as it always has, so principle 9 stands: the stick is the hand, not a way to call a move. With the ball on the floor a full push is 10 ft out (a setting), where the ball is furthest out and fastest; at rest the ball is in tight. In the air on a finish a full push is 3.6 ft, past where the ball goes up into a shooting form, and at rest it goes up at the rim. On defense a full push is 3.5 ft, the arm's whole reach; at rest the hand is up at the ball handler, so a contest is where the stick sits and a reach is a choice.
+- **The left stick is analog.** An input can carry `mx`, `my`: a direction in court coordinates, up to 1 long, in place of the four keys. How far it is pushed scales the top speed its player is going for, with the ball, off it and on defense, and how hard they lean at takeoff. A full push is exactly the keys.
+- **A jumper is timed, not aimed.** From range the page puts the cursor on the rim, so the release is the whole of the input. A stick can't point at a rim 24 ft away the way a mouse can. The alternative on the page has the right stick pointed at the rim, with 0.35 of its error counting.
+- **A pass is aimed, by direction.** There is no target and no lock-on, as with the mouse, but a stick can't put a cursor on a spot 30 ft away, so it gives a line: an input can carry `px`, `py`, and the pass goes that way. It is read as the ball leaves, at the end of the 0.2 s wind-up, so pressing and flicking together throws where the flick ended. With the stick at rest it goes the way the body faces. A pass has to be thrown for some distance, which sets how high it flies: that is read off the teammate, as far along the line as they will be, or 18 ft with nobody that way. The ball flies on past it either way and goes to whoever's reach it comes into. Tap, double tap and hold are the chest pass, the bounce pass and the lob, as they were. Magnetism still bends a pass aimed within 6 ft of the teammate; the page starts it at 0.
+- **The right stick aims the pass, not the left.** Aiming with the left would mean steering the body at the target for the wind-up, and cutting is sharp enough that a pass across your own motion would nearly stop you. With the right, what moves is the ball: it shows on that side, where a defender can read it and reach it. The cost is in the air, where the left stick is free and the right is holding the ball away from a shot blocker. The page has both.
+- **LB without the ball faces it,** on either end (see Facing).
+- **A trigger is a button with travel.** It counts as let go once it has come back a quarter of the way from as far as it was pulled. Waiting for it to come all the way out would make every release late.
+- **One device at a time,** as in Mitts: whichever of the controller and the mouse and keys was used last is the one read.
+
+The page's panel switches between the ways of doing each thing that are still open: the shot on RT, RB or A; the right stick raw or eased over 60 ms; the jumper aimed for you or by the stick; the pass aimed by the right stick or the left; the left stick analog or 8-way. After a jumper the meter says how many ms early or late the let-go was, which is what the shot button is being judged on.
+
+**Not answered here:** two against two there is one teammate, so nothing has been learned about passing among five. Catching does not depend on facing. The behind camera turns round when the ball changes hands, and the sticks turn with it.
+
+`node sim/tests-stick.js` covers the game's side: a full stick is the keys exactly, half is half, the pass goes where the stick was when the ball left, and facing off the ball costs what it does on defense.
+
 ## Going to 3D: the camera test page
 
 The game will be drawn in 3D one day. The sim is already 3D underneath (the ball has a height, bodies have a standing reach and a jump), so the open question is the camera, and the camera decides how the mouse aims. [`prototype/camera-test.html`](../prototype/camera-test.html) is a throwaway for that question: the same game and the same input as the prototype, drawn with three.js in plain shapes (a capsule body, a head, two arms, two hands), with three cameras to switch between. It changes nothing in the game, and the 2D page is untouched. three.js 0.149 is kept in `prototype/vendor/`, so the page works opened from disk with no network; 0.149 is the last version with a plain-script build, and modules don't load from `file://`.
@@ -1374,7 +1404,7 @@ The game will be drawn in 3D one day. The sim is already 3D underneath (the ball
 - **2, behind:** low and behind your player, facing the rim with the ball and the ball without it. It turns round, eased, when the ball changes hands.
 - **3, broadcast:** from the sideline, high, following the ball up and down the floor. The rim is on the left.
 
-WASD is relative to the camera, snapped to the eight directions the game takes. The mouse is cast into the scene and meets a flat plane; the game gets the spot on the floor under that. **F** moves the plane from the floor to waist height (4 ft) to rim height (10 ft). The plane is capped 40 ft from your player, and a ray that misses it (pointing above the horizon) keeps the last spot. Mouse buttons, Shift and Space do what they do in the prototype. **1 on 1**, **2 on 2** and **Watch 2 on 2** start a new game; **N** restarts.
+WASD is relative to the camera, snapped to eight directions. A controller works too (see A controller, above), and with one the camera goes on following during your shot, since a stick is relative to your body and there is no cursor to keep still. The mouse is cast into the scene and meets a flat plane; the game gets the spot on the floor under that. **F** moves the plane from the floor to waist height (4 ft) to rim height (10 ft). The plane is capped 40 ft from your player, and a ray that misses it (pointing above the horizon) keeps the last spot. Mouse buttons, Shift and Space do what they do in the prototype. The page draws the shot meter beside your player, and the game's floating text (Pump fake, Caught, Deflected). **1 on 1**, **2 on 2** and **Watch 2 on 2** start a new game; **N** restarts.
 
 What a first look showed:
 

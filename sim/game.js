@@ -100,7 +100,7 @@ const C = {
   SET_V: 0.5, OVER_V: 2,            // rebounding: a player moving this slowly is set; one in the air and coming into them this fast is over their back
   // Passing (see Passing and teammates). The right button: a tap is a chest pass, a second press within WIND makes it a
   // bounce pass, and holding past LOB_T a lob, thrown on the let-go. Every pass but one from the air leaves WIND after the press.
-  WIND: 0.2, LOB_T: 0.18, LOB_FULL: 0.7, LOB_LIFT: [3, 10],   // s, s, s; ft over the higher end, at LOB_T and at LOB_FULL
+  WIND: 0.2, LOB_T: 0.18, LOB_FULL: 0.7, LOB_LIFT: [3, 10], PASS_RANGE: 18,   // s, s, s; ft over the higher end, at LOB_T and at LOB_FULL; ft a pass aimed by a stick is thrown for with nobody along its line
   CHEST_V: 34, BOUNCE_V: 26, BOUNCE_AT: 2/3, PASS_Z: 4.2, CHEST_Z: 4.0, LOB_Z: 6.0,   // ft/s along the floor; where a bounce pass hits it; ft up
   E_FLOOR: 0.8, PASS_LOCK: 0.4, CATCH_LOW: 0.5,   // a bounce off the floor keeps this much of its speed up; the passer can't have it back this soon; nothing below this is caught
   MAGNET_R: 6,                      // ft: a pass aimed within this of where the teammate will be is pulled toward it (params.passAssist)
@@ -420,11 +420,21 @@ function shotContext() {
 }
 
 // ---------- Jumpers ----------
-function inputDir() {
-  let ax = 0, ay = 0;
-  if (keys.u) ay -= 1; if (keys.d) ay += 1; if (keys.l) ax -= 1; if (keys.r) ax += 1;
-  const l = Math.hypot(ax, ay); return l ? { x: ax/l, y: ay/l } : null;
+// Which way an input is held, and how far (m, 0 to 1). The four keys are all the way; a stick sends (mx, my) in court
+// coordinates instead, up to 1 long, and how far it is pushed is how fast its player wants to go.
+function heldDir(i) {
+  if (typeof i.mx === "number" && typeof i.my === "number") {
+    const l = Math.hypot(i.mx, i.my);
+    return l < 1e-3 ? { x: 0, y: 0, m: 0 } : { x: i.mx/l, y: i.my/l, m: Math.min(1, l) };
+  }
+  const ax = (i.r ? 1 : 0) - (i.l ? 1 : 0), ay = (i.d ? 1 : 0) - (i.u ? 1 : 0), l = Math.hypot(ax, ay);
+  return l ? { x: ax/l, y: ay/l, m: 1 } : { x: 0, y: 0, m: 0 };
 }
+// An optional part of an input (a stick's): kept when it was sent, gone when it was not, so the keys take over again.
+function setStick(to, from, a, b) {
+  if (from && typeof from[a] === "number" && typeof from[b] === "number") { to[a] = from[a]; to[b] = from[b]; } else { delete to[a]; delete to[b]; }
+}
+function inputDir() { const d = heldDir(keys); return d.m ? d : null; }
 // ---------- The jump ----------
 // One jump for every shot. What you carry into the air is decided at takeoff and nothing changes it after that:
 // KEEP of the speed you arrived with, plus up to LEAN ft/s the way WASD is held while the legs load. So holding away
@@ -435,7 +445,7 @@ function inputDir() {
 function airVelocity(vx, vy, pullup = false) {
   const d = inputDir();
   if (!d && pullup) return { x: 0, y: 0 };
-  return { x: vx*C.KEEP + (d ? d.x*C.LEAN : 0), y: vy*C.KEEP + (d ? d.y*C.LEAN : 0) };
+  return { x: vx*C.KEEP + (d ? d.x*C.LEAN*d.m : 0), y: vy*C.KEEP + (d ? d.y*C.LEAN*d.m : 0) };   // a stick half way leans half as hard
 }
 // The release line, ms after the press. A jump has one, and it stays where it is once the feet have left:
 //   the top of the jump, for a set shot
@@ -1250,9 +1260,7 @@ function update(dt) {
   if (hold.fakeT > 0) hold.fakeT -= dt;
   if (g.call > 0) g.call -= dt;
   passTick(dt);
-  let ax = 0, ay = 0;
-  if (keys.u) ay -= 1; if (keys.d) ay += 1; if (keys.l) ax -= 1; if (keys.r) ax += 1;
-  const al = Math.hypot(ax, ay); if (al) { ax /= al; ay /= al; }
+  const { x: ax, y: ay, m: am } = heldDir(keys);
 
   if (hold.state === "steps" || shot.state === "shooting") { if (g.carry) moveCarry(dt); } else g.carry = null;   // the ball hand
   postStance(dt);
@@ -1266,10 +1274,10 @@ function update(dt) {
     else {
       const passing = !!(g.ball && g.ball.phase === "pass");
       const sp0 = Math.hypot(P.vx, P.vy), top = (loose || passing ? C.PSPEED : drib.post ? C.POST_SPEED : C.DRIB_SPEED)*P.speedK;   // faster without the ball, chasing it down; a walk in the post
-      const tx = ax*top, ty = ay*top, dx = tx - P.vx, dy = ty - P.vy, dl = Math.hypot(dx, dy);
+      const tx = ax*top*am, ty = ay*top*am, dx = tx - P.vx, dy = ty - P.vy, dl = Math.hypot(dx, dy);
       P.wx = tx; P.wy = ty;                                            // where they want to go, for contact
       // explosive from a stop, tapering near top speed; stopping and cutting are sharper than starting
-      const speedingUp = (ax || ay) && top > sp0 + 0.01;
+      const speedingUp = (ax || ay) && top*am > sp0 + 0.01;
       const step = (speedingUp ? C.ACC0*(1 - 0.6*clamp(sp0/top, 0, 1)) : C.DECEL)*P.accK*dt;
       if (dl <= step || dl < 1e-9) { P.vx = tx; P.vy = ty; } else { P.vx += dx/dl*step; P.vy += dy/dl*step; }
     }
@@ -1654,9 +1662,9 @@ function playerDefender(D, dt) {
   else if (i.face) { const b = ballSpot(); faceTick(D, angTo(D, b.x, b.y), dt); }
   else if (Math.hypot(i.x - D.x, i.y - D.y) > 0.6) faceTick(D, angTo(D, i.x, i.y), dt);
   if (D.jumpT < 0) {                                                   // no steering in the air
-    const ax = (i.r ? 1 : 0) - (i.l ? 1 : 0), ay = (i.d ? 1 : 0) - (i.u ? 1 : 0), al = Math.hypot(ax, ay) || 1;
-    const top = C.DEF_SPEED*D.speedK*facingK(D, ax, ay)*(box ? C.BOX_SPEED : 1)*(D.offT > 0 ? C.OFF_K : 1), ex = ax/al*top - D.vx, ey = ay/al*top - D.vy, el = Math.hypot(ex, ey), st = C.DEF_ACC*D.accK*dt;
-    D.wx = ax/al*top; D.wy = ay/al*top;
+    const { x: ax, y: ay, m: am } = heldDir(i);
+    const top = C.DEF_SPEED*D.speedK*facingK(D, ax, ay)*(box ? C.BOX_SPEED : 1)*(D.offT > 0 ? C.OFF_K : 1)*am, ex = ax*top - D.vx, ey = ay*top - D.vy, el = Math.hypot(ex, ey), st = C.DEF_ACC*D.accK*dt;
+    D.wx = ax*top; D.wy = ay*top;
     if (el <= st) { D.vx += ex; D.vy += ey; } else { D.vx += ex/el*st; D.vy += ey/el*st; }
   }
   moveDef(D, dt);
@@ -1737,6 +1745,17 @@ function flyBall(pos, vel, planned) {
 function passTarget(kind, lift, from, z0) {
   const z1 = kind === "lob" ? C.LOB_Z : C.CHEST_Z;
   let tx = mouse.x, ty = mouse.y;
+  // A stick aims a pass by its direction (px, py), read now, as the ball leaves: a line, not a spot. With the stick at
+  // rest it goes the way the body faces. How far along the line it is thrown for only sets how high it flies, and
+  // that is read off the teammate: as far as where they will be along it, or PASS_RANGE with nobody that way.
+  if (typeof mouse.px === "number" && typeof mouse.py === "number") {
+    const l = Math.hypot(mouse.px, mouse.py), fc = hold.state === "pivot" ? hold.face : hold.state === "steps" && hold.stepDir ? hold.stepDir : bodyFrame().u;
+    const ux = l > 1e-3 ? mouse.px/l : fc.x, uy = l > 1e-3 ? mouse.py/l : fc.y;
+    const along = (x, y) => (x - from.x)*ux + (y - from.y)*uy;
+    const t0 = passLaunch(kind, clamp(along(T.x, T.y), 4, 60), z0, z1, lift).t, ahead = along(T.x + T.vx*t0, T.y + T.vy*t0);
+    const d = ahead > 4 ? Math.min(ahead, 60) : C.PASS_RANGE;
+    tx = from.x + ux*d; ty = from.y + uy*d;
+  }
   const est = passLaunch(kind, Math.max(2, Math.hypot(tx - from.x, ty - from.y)), z0, z1, lift).t;
   const lead = { x: clamp(T.x + T.vx*est, FLOOR.x0, FLOOR.x1), y: clamp(T.y + T.vy*est, FLOOR.y0, FLOOR.y1) };
   if (Math.hypot(lead.x - tx, lead.y - ty) < C.MAGNET_R) { const k = params.passAssist/100; tx += (lead.x - tx)*k; ty += (lead.y - ty)*k; }
@@ -1865,13 +1884,19 @@ function moveOff(b, i, dt) {
   const screen = !!i.post && b.jumpT < 0 && b.land <= 0;
   b.screenT = screen ? (b.screen ? b.screenT + dt : 0) : 0;
   b.screen = screen; b.wide = screen;
-  if (screen) { if (Math.hypot(i.x - b.x, i.y - b.y) > 0.6) faceTick(b, angTo(b, i.x, i.y), dt); }
-  else b.fa = null;
+  // Facing, off the ball: the ball while face is held, or the cursor where look says it is one to face (a stick's).
+  // It is a defender's facing, with what that costs (see Facing). It starts from the way they were running. With
+  // neither they face nothing, and run any way at full speed.
+  const far = Math.hypot(i.x - b.x, i.y - b.y) > 0.6, spot = i.face ? ballSpot() : null;
+  const want = spot ? angTo(b, spot.x, spot.y) : i.look && far ? angTo(b, i.x, i.y) : null;
+  if (screen) { if (far) faceTick(b, angTo(b, i.x, i.y), dt); }
+  else if (want === null) b.fa = null;
+  else { if (b.fa === null && Math.hypot(b.vx, b.vy) > 1) b.fa = Math.atan2(b.vy, b.vx); faceTick(b, want, dt); }
   if (b.jumpT >= 0) { b.vx *= Math.exp(-dt*3); b.vy *= Math.exp(-dt*3); b.wx = undefined; b.wy = undefined; }
   else {
-    let ax = (i.r ? 1 : 0) - (i.l ? 1 : 0), ay = (i.d ? 1 : 0) - (i.u ? 1 : 0); const al = Math.hypot(ax, ay); if (al) { ax /= al; ay /= al; }
+    let { x: ax, y: ay, m: am } = heldDir(i);
     if (screen) { ax = 0; ay = 0; }
-    const top = C.PSPEED*b.speedK, sp0 = Math.hypot(b.vx, b.vy), tx = ax*top, ty = ay*top, dx = tx - b.vx, dy = ty - b.vy, dl = Math.hypot(dx, dy);
+    const top = C.PSPEED*b.speedK*am*(screen ? 1 : facingK(b, ax, ay)), sp0 = Math.hypot(b.vx, b.vy), tx = ax*top, ty = ay*top, dx = tx - b.vx, dy = ty - b.vy, dl = Math.hypot(dx, dy);
     b.wx = tx; b.wy = ty;
     const step = ((ax || ay) && top > sp0 + 0.01 ? C.ACC0*(1 - 0.6*clamp(sp0/top, 0, 1)) : C.DECEL)*b.accK*dt;
     if (dl <= step || dl < 1e-9) { b.vx = tx; b.vy = ty; } else { b.vx += dx/dl*step; b.vy += dy/dl*step; }
@@ -2537,6 +2562,9 @@ function releaseNow() { if (shot.state !== "shooting") return; if (shot.t >= C.L
 //   gather   pick the dribble up, or put a ball that has not been dribbled yet on the floor
 //   post     held, on the dribble: the post stance, back to the defender (see The post stance)
 //   pass     the right button (see Passing): with the ball, a pass; off the ball, a call for it
+// A controller's sticks add to that (see A controller): { mx, my } in place of the keys, a direction in court
+// coordinates up to 1 long, where how far is how fast; { px, py } the direction a pass is aimed in, read as the ball
+// leaves, in place of the cursor's spot; look, that the cursor is somewhere to face when off the ball.
 // With one player, pass their input. With two, pass [side 0's input, side 1's input]: the side with the ball plays
 // offense and the other controls the on-ball defender, for whom the press is a jump as well. Alone, playing both ends,
 // the one input is the defender's while the AI has the ball. Two against two, each
@@ -2548,9 +2576,10 @@ function step(input) {
   const human = isHuman(P), off = human ? mine : aiLeadInput();
   keys.u = live && !!off.u; keys.d = live && !!off.d; keys.l = live && !!off.l; keys.r = live && !!off.r; keys.post = live && !!off.post;   // nobody moves at the line or on a dead ball
   mouse.x = off.x; mouse.y = off.y;
+  setStick(keys, live ? off : null, "mx", "my"); setStick(mouse, off, "px", "py");   // a stick's movement, and the way its pass is aimed
   const was = human ? g.prev[side] : g.aiPrev, now = { shot: !!off.shot, gather: !!off.gather, pass: !!off.pass };
   // the check-ball grace lasts until the handler does anything: a step, a dribble, a shot or a fake, a pass, the post
-  if (live && fl.on && fl.grace > 0 && (keys.u || keys.d || keys.l || keys.r || keys.post ||
+  if (live && fl.on && fl.grace > 0 && (heldDir(keys).m || keys.post ||
       (now.shot && !was.shot) || (now.gather && !was.gather) || (now.pass && !was.pass))) fl.grace = 0;
   if (live && now.gather && !was.gather) gather();
   if (now.shot && !was.shot) { if (live && fl.on && !ballFree()) handlerJump(); else if (live || ft) takeOff(); }
@@ -2561,7 +2590,9 @@ function step(input) {
   // a person whose teammate has the ball: off the ball. The left button jumps, the right one calls for it
   if (!human && mine) {
     const w = g.prev[side], n = { shot: !!mine.shot, gather: !!mine.gather, pass: !!mine.pass };
-    Object.assign(g.offIn, { u: live && !!mine.u, d: live && !!mine.d, l: live && !!mine.l, r: live && !!mine.r, x: mine.x, y: mine.y, post: live && !!mine.post });
+    Object.assign(g.offIn, { u: live && !!mine.u, d: live && !!mine.d, l: live && !!mine.l, r: live && !!mine.r, x: mine.x, y: mine.y, post: live && !!mine.post,
+                             face: !!mine.gather, look: !!mine.look });   // gather, off the ball: face it; look: the cursor is a way to face
+    setStick(g.offIn, live ? mine : null, "mx", "my");
     if (live && n.shot && !w.shot && T.jumpT < 0 && T.land <= 0) T.jumpT = 0;
     if (live && n.pass && !w.pass) { g.call = C.CALL_T; g.fx.push({ kind: "text", text: "Ball!", t: 0, x: T.x, y: T.y }); }
     g.prev[side] = n;
@@ -2571,6 +2602,7 @@ function step(input) {
     const dWas = g.prev[1 - side], dNow = { shot: !!def.shot, gather: !!def.gather, pass: !!def.pass };
     Object.assign(g.defIn, { u: live && !!def.u, d: live && !!def.d, l: live && !!def.l, r: live && !!def.r, x: def.x, y: def.y,
                              face: !!def.gather, post: live && !!def.post });   // Shift: face the ball; Space: box out
+    setStick(g.defIn, live ? def : null, "mx", "my");
     const mineD = isHuman(D) ? D : params.mateOn && isHuman(R) ? R : null;
     if (mineD && live && dNow.shot && !dWas.shot) defenderJump(mineD);
     if (mineD && live && dNow.pass && !dWas.pass) swipe(mineD);       // the right button: a swipe (see The defender's hand)
