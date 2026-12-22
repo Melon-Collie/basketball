@@ -1,4 +1,3 @@
-#if SIM_READY
 using Basketball.Input;
 using Basketball.Sim;
 using Basketball.View;
@@ -66,7 +65,7 @@ public partial class GameView : Node3D
         _info.AddThemeConstantOverride("outline_size", 4);
         hud.AddChild(_info);
         NewGame();
-        if (OS.GetCmdlineUserArgs().Contains("--shot")) Picture();
+        _demo = OS.GetCmdlineUserArgs().Contains("--demo");
     }
 
     /// <summary>A fresh game: for now one player alone with the ball, shooting at the near basket.</summary>
@@ -93,6 +92,7 @@ public partial class GameView : Node3D
             if (key.Keycode == Key.C) NextCamera();
             if (key.Keycode == Key.Escape) GetTree().Quit();
         }
+        if (e is InputEventJoypadMotion motion && Math.Abs(motion.AxisValue) > 0.5f) _pad.Device = motion.Device;
         if (e is InputEventJoypadButton { Pressed: true } button)
         {
             _pad.Device = button.Device;                             // the controller in use is the one a button was pressed on
@@ -111,7 +111,7 @@ public partial class GameView : Node3D
         if (mouse.DistanceTo(_mouseSeen) > 3) { if (_mouseSeen != Vector2.Zero) _padInUse = false; _mouseSeen = mouse; }
 
         Span<PlayerInput> inputs = stackalloc PlayerInput[_game.Players.Count];
-        inputs[_me] = _padInUse ? FromPad() : FromMouseAndKeys();
+        inputs[_me] = _demo ? Demo() : _padInUse ? FromPad() : FromMouseAndKeys();
         _game.Step(inputs);
     }
 
@@ -182,13 +182,33 @@ public partial class GameView : Node3D
                      $"\n{_game.LastMove}   {last}";
     }
 
-    /// <summary>Saves a picture of the scene after a moment and quits: for looking at it from a script.</summary>
-    async void Picture()
+    // ---------- A scripted run, for looking at the game from a script ----------
+    // `-- --demo` plays a fixed few seconds with no one at the controls (a dribble toward the rim with the ball held
+    // out to the right, then a jump shot let go at the top), saves pictures along the way and quits.
+    bool _demo;
+    static readonly int[] DemoPictures = { 110, 205, 250, 330 };
+
+    PlayerInput Demo()
     {
-        for (var i = 0; i < 30; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        GetViewport().GetTexture().GetImage().SavePng("user://shot.png");
-        GD.Print("saved ", ProjectSettings.GlobalizePath("user://shot.png"));
-        GetTree().Quit();
+        var me = _game.Players[_me];
+        int t = _game.Tick;
+        if (DemoPictures.Contains(t)) Picture(t);
+        if (t > DemoPictures[^1] + 20) GetTree().Quit();
+        var rim = me.Basket.Rim;
+        if (t < 150) return new PlayerInput { Move = new Vec2(0, -0.6), Cursor = me.Position + new Vec2(6, 0) };
+        bool up = _game.Meter(me) is { Up: true };
+        return new PlayerInput { Cursor = up ? rim : me.Position, Shoot = t >= 170 && t < 170 + 62 };
+    }
+
+    void Picture(int tick)
+    {
+        RenderingServer.FramePostDraw += Save;
+        void Save()
+        {
+            RenderingServer.FramePostDraw -= Save;
+            GetViewport().GetTexture().GetImage().SavePng($"user://demo-{tick}.png");
+            GD.Print($"tick {tick}: {_game.LastMove} | {(_game.LastShot is { } s ? $"{s.Big}: {s.Sub}, {s.E:0} ms off" : "no shot yet")} | at {_game.Players[_me].Position}");
+        }
     }
 }
 
@@ -214,4 +234,3 @@ public partial class TextHud : Control
         }
     }
 }
-#endif

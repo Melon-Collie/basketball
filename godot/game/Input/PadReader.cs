@@ -22,7 +22,9 @@ public sealed class PadReader
 
     public void Poll()
     {
-        Connected = Godot.Input.GetConnectedJoypads().Contains(Device);
+        var pads = Godot.Input.GetConnectedJoypads();
+        if (!pads.Contains(Device) && pads.Count > 0) Device = pads[0];   // the one in use is whichever was last touched; failing that, the first there is
+        Connected = pads.Contains(Device);
         if (!Connected) { Left = Right = Vector2.Zero; Shoot = Pass = Gather = Body = false; return; }
         Left = Stick(JoyAxis.LeftX, JoyAxis.LeftY);
         Right = Stick(JoyAxis.RightX, JoyAxis.RightY);
