@@ -11,7 +11,7 @@ Two people can play each other, 1 on 1 or 2 on 2 with an AI teammate each, by pi
 ## Contents
 
 - [`prototype/shot-model-lab.html`](prototype/shot-model-lab.html): the playable prototype. There is no build step: open it in a browser. The page only handles input and drawing; the game itself is loaded from `sim/`, so keep the two folders side by side.
-- [`prototype/camera-test.html`](prototype/camera-test.html): a throwaway for choosing a camera before the game goes 3D. The same game drawn with three.js in plain shapes, with three cameras (tilted, behind the player, broadcast) on keys 1 to 3. `prototype/vendor/` holds the copy of three.js it loads, so it works offline. See "Going to 3D" in the design doc.
+- [`prototype/camera-test.html`](prototype/camera-test.html): a throwaway for choosing a camera before the game goes 3D. The same game drawn with three.js in plain shapes, with three cameras (tilted, behind the player, broadcast) on keys 1 to 3. It is also where a controller is tried: plug one in and press a button. The panel at the top left lists its buttons and switches between the ways of doing things that are still open (see "A controller" in the design doc). `prototype/vendor/` holds the copy of three.js it loads, so it works offline. See "Going to 3D" in the design doc.
 - [`docs/shot-model-design.md`](docs/shot-model-design.md): the design doc, covering principles, the shot resolver, dribbling, defense, frames, physics, calibration and the roadmap.
 - [`sim/`](sim): the shot simulation. The prototype loads these files directly, and they also run in Node for tests and calibration.
   - `physics.js`: ball flight, rim, backboard and hand collisions, make detection and outcome labels.
@@ -23,7 +23,7 @@ Two people can play each other, 1 on 1 or 2 on 2 with an AI teammate each, by pi
   - `calibrate.js`: solves the noise settings against the design targets and writes `calibration.js`.
   - `calibration.js`: the generated settings, applied to the noise model when the prototype loads.
   - `measure.js`: reports make and block rates with defenders' hands in the simulation.
-  - `tests.js`, `tests-launch.js`, `tests-situation.js`, `tests-game.js`, `tests-rules.js`, `tests-rollback.js`, `tests-frame.js`, `tests-pass.js`, `tests-aio.js`, `tests-team.js`, `tests-screen.js`, `tests-hands.js`: physics tests, the launch continuity check, the situation rules, the game played from scripted input, the rules of a game, two-player play, frames, passing in the two against two, the AI with the ball, two against two with the AI, facing, screens and boxing out, and the defender's hand (swipes, the AI's swipe, the arm bar, fouls, what each call says, and the check-ball grace).
+  - `tests.js`, `tests-launch.js`, `tests-situation.js`, `tests-game.js`, `tests-rules.js`, `tests-rollback.js`, `tests-frame.js`, `tests-pass.js`, `tests-aio.js`, `tests-team.js`, `tests-screen.js`, `tests-hands.js`, `tests-stick.js`: physics tests, the launch continuity check, the situation rules, the game played from scripted input, the rules of a game, two-player play, frames, passing in the two against two, the AI with the ball, two against two with the AI, facing, screens and boxing out, and the defender's hand (swipes, the AI's swipe, the arm bar, fouls, what each call says, and the check-ball grace), and a controller's sticks (movement by how far one is pushed, a pass aimed by direction, facing off the ball).
 
 ## Running the simulation
 
@@ -71,6 +71,10 @@ node sim/tests-screen.js
 
 ```bash
 node sim/tests-hands.js
+```
+
+```bash
+node sim/tests-stick.js
 ```
 
 The AI with the ball against scripted defenders, possession by possession (`--why` says why it took each shot, `--frames big,guard` gives it a big against your guard):
