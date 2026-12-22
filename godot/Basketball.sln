@@ -1,0 +1,34 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Basketball.Sim", "Sim\Basketball.Sim.csproj", "{023D7EFE-5FA5-4050-8A8C-6B5E754933B7}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Basketball.Sim.Tests", "Sim.Tests\Basketball.Sim.Tests.csproj", "{867E95F6-BAB9-4B66-965E-9A818EE976B0}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Basketball", "game\Basketball.csproj", "{08B8ED3B-5CB4-4D5E-9B20-4C609D56CF8D}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{023D7EFE-5FA5-4050-8A8C-6B5E754933B7}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{023D7EFE-5FA5-4050-8A8C-6B5E754933B7}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{023D7EFE-5FA5-4050-8A8C-6B5E754933B7}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{023D7EFE-5FA5-4050-8A8C-6B5E754933B7}.Release|Any CPU.Build.0 = Release|Any CPU
+		{867E95F6-BAB9-4B66-965E-9A818EE976B0}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{867E95F6-BAB9-4B66-965E-9A818EE976B0}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{867E95F6-BAB9-4B66-965E-9A818EE976B0}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{867E95F6-BAB9-4B66-965E-9A818EE976B0}.Release|Any CPU.Build.0 = Release|Any CPU
+		{08B8ED3B-5CB4-4D5E-9B20-4C609D56CF8D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{08B8ED3B-5CB4-4D5E-9B20-4C609D56CF8D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{08B8ED3B-5CB4-4D5E-9B20-4C609D56CF8D}.Release|Any CPU.ActiveCfg = Debug|Any CPU
+		{08B8ED3B-5CB4-4D5E-9B20-4C609D56CF8D}.Release|Any CPU.Build.0 = Debug|Any CPU
+	EndGlobalSection
+EndGlobal
