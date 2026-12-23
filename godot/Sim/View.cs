@@ -26,33 +26,38 @@ public readonly record struct MeterReading(bool Up, double Line, double Perfect,
 public sealed partial class Game
 {
     void Say(string text, Player? at = null) => _fx.Add(new FloatingText(FxKind.Text, text, at?.Position));
+    void SayAt(string text, Vec2? court) => _fx.Add(new FloatingText(FxKind.Text, text, court));
 
     /// <summary>Everything floating: words and rings.</summary>
     public IReadOnlyList<FloatingText> Effects => _fx;
     /// <summary>The floating words.</summary>
     public IEnumerable<FloatingText> Texts => _fx.Where(o => o.Kind == FxKind.Text);
 
-    /// <summary>A name for the last thing done with the ball.</summary>
-    public string LastMove => Ball.Owner.LastMove;
+    /// <summary>A name for the last thing done with the ball, by whoever has it or had it last. Each player has their own (Player.LastMove).</summary>
+    public string LastMove => Ball.Last.LastMove;
     /// <summary>How the last shot was resolved, or null before any.</summary>
     public LastShot? LastShot => Last;
 
     /// <summary>
-    /// Where the ball is, on the court: in the hands, on the dribble (with its bounce), in the air on a shot, or on
-    /// its way somewhere. All real heights. Null when there is none to show.
+    /// Where the ball is, on the court, whatever it is doing: in the hands, on the dribble (with its bounce), in the
+    /// air on a shot or a pass, loose, or lying where it stopped. All real heights.
     /// </summary>
     public Vec3? BallPosition
     {
         get
         {
-            Player o = Ball.Owner;
-            Basket k = o.Basket;
+            Basket k;
             Vec3 On(double x, double y, double z) { Vec2 c = k.ToCourt(new Vec2(x, y)); return new Vec3(c.X, c.Y, z); }
-            if (o.Shot.State == ShotPhase.Shooting) { AirBallSpot b = AirBall(o); return On(b.X, b.Y, b.Z); }
-            if (o.Shot.State == ShotPhase.Idle && BallFree())
+            if (Ball.Free is FreeBall free) { k = free.Basket; PathPoint p = free.Now; return On(p.X, p.Y, Math.Max(Physics.BallR, p.Z)); }
+            if (Ball.Owner is Player o)
             {
-                BallSpot b = o.Hold.State == HoldState.None ? DribbleBallPos(o) : HeldBallPos(o);
-                return On(b.X, b.Y, Math.Max(Physics.BallR, b.H));
+                k = o.Basket;
+                if (o.Shot.State == ShotPhase.Shooting) { AirBallSpot b = AirBall(o); return On(b.X, b.Y, b.Z); }
+                if (o.Shot.State == ShotPhase.Idle && BallFree())
+                {
+                    BallSpot b = o.Hold.State == HoldState.None ? DribbleBallPos(o) : HeldBallPos(o);
+                    return On(b.X, b.Y, Math.Max(Physics.BallR, b.H));
+                }
             }
             if (Ball.Flight is not BallFlight f) return null;
             k = f.Basket;
@@ -66,8 +71,9 @@ public sealed partial class Game
         }
     }
 
-    // Which way a body faces, as a direction in its basket's view: with the ball, the way the game has it facing;
-    // without, toward the ball.
+    // Which way a body faces, as a direction in its basket's view. With the ball, the way the game has it facing. In
+    // the air after letting it go, still the way it went up. Without the ball: the way it has chosen to face, if it
+    // has (Stance.Facing); else the way it is running; standing, toward the ball.
     Vec2 FacingDir(Player p)
     {
         if (p == Ball.Owner)
@@ -76,7 +82,13 @@ public sealed partial class Game
                 return p.Hold.State == HoldState.Pivot ? p.Hold.Face : p.Hold.State == HoldState.Steps ? p.Hold.StepDir : BodyFrameOf(p).U;
             if (p.Shot.State == ShotPhase.Shooting) return BodyFrameOf(p).U;
         }
-        Vec2 w = BallPosition is Vec3 b ? p.Basket.ToLocal(new Vec2(b.X, b.Y)) : p.Basket.ToLocal(Ball.Owner.Position);
+        else
+        {
+            if (p.Up >= 0) return FrameOf(p).U;
+            if (p.Stance.Facing is double fa) return new Vec2(JsMath.Cos(fa), JsMath.Sin(fa));
+            if (JsMath.Hypot(p.Vx, p.Vy) > 1) return new Vec2(p.Vx, p.Vy);
+        }
+        Vec2 w = BallPosition is Vec3 b ? p.Basket.ToLocal(new Vec2(b.X, b.Y)) : p.Basket.ToLocal(Ball.Last.Position);
         double fx = w.X - p.X, fy = w.Y - p.Y;
         if (JsMath.Hypot(fx, fy) > 0.2) return new Vec2(fx, fy);
         return p == Ball.Owner ? FrameOf(p).U : new Vec2(0, -1);
@@ -91,7 +103,9 @@ public sealed partial class Game
 
     /// <summary>
     /// A player's two hands, on the court. With the ball they are where the game has them: on the ball in the air and
-    /// when it is held, one on the dribble and the other out in front or up guarding it. Without it, at their sides.
+    /// when it is held, one on the dribble and the other out in front or up guarding it. Without it: both reaching for
+    /// a ball in the air that is close enough to get; on defense, the hand the game has (Player.Hand) at its real
+    /// height, on whichever arm is on that side, and the other arm at the side; in a jump, both up; otherwise at the sides.
     /// </summary>
     public (Vec3 Left, Vec3 Right) Hands(Player p)
     {
@@ -128,7 +142,41 @@ public sealed partial class Game
             return (On(L.X, L.Y, lz), On(R.X, R.Y, rz));
         }
         double z = p.FeetOffFloor + 3.1;
-        return (On(p.X - r.X * 0.8 + u.X * 0.3, p.Y - r.Y * 0.8 + u.Y * 0.3, z), On(p.X + r.X * 0.8 + u.X * 0.3, p.Y + r.Y * 0.8 + u.Y * 0.3, z));
+        Vec3 Side(int s) => On(p.X + r.X * 0.8 * s + u.X * 0.3, p.Y + r.Y * 0.8 * s + u.Y * 0.3, z);
+        if (p != Ball.Owner && p.Up < 0)
+        {
+            double shoulderZ = p.FeetOffFloor + p.Stand - p.Arm;
+            // an arm from its shoulder toward a spot in the air, as far as it reaches
+            Vec3 Reach(int s, double x, double y, double h)
+            {
+                double sx = p.X + r.X * C.SHOULDER * s, sy = p.Y + r.Y * C.SHOULDER * s, dx = x - sx, dy = y - sy, dz = h - shoulderZ, l = JsMath.Hypot(dx, dy, dz);
+                double k = l > p.Arm ? p.Arm / l : 1;
+                return On(sx + dx * k, sy + dy * k, shoulderZ + dz * k);
+            }
+            if (Ball.Free is FreeBall free && !(free.From == p && free.T < free.FromLock))
+            {
+                PathPoint bp = free.Now;
+                Vec2 at = PointIn(p.Basket, free.Basket, new Vec2(bp.X, bp.Y));
+                if (JsMath.Hypot(at.X - p.X, at.Y - p.Y) < 5 && bp.Z < p.CatchHeight + 3)
+                {
+                    double h = Num.Clamp(bp.Z, 1, p.CatchHeight);
+                    return (Reach(-1, at.X - r.X * 0.3, at.Y - r.Y * 0.3, h), Reach(1, at.X + r.X * 0.3, at.Y + r.Y * 0.3, h));
+                }
+            }
+            if (p.Hand.Spot is Vec2 hs)
+            {
+                double reach = Math.Min(JsMath.Hypot(hs.X - p.X, hs.Y - p.Y), p.Arm * 0.95), up = Math.Max(p.HandUp, p.JumpT >= 0 ? 1 : 0), low = Situ.HandLow + p.ReachD;
+                double hz = p.Hand.Swiping ? 3.0 : low + (p.Stand - p.Arm + Math.Sqrt(p.Arm * p.Arm - reach * reach) - low) * up + (Situ.HandJump + p.JumpD) * p.H;
+                Vec3 on = On(hs.X, hs.Y, hz);
+                return (hs.X - p.X) * r.X + (hs.Y - p.Y) * r.Y < -0.1 ? (on, Side(1)) : (Side(-1), on);   // the right arm, unless the spot is clearly to the left
+            }
+            if (p.JumpT >= 0)
+            {
+                double top = p.Stand + (Situ.HandJump + p.JumpD) * p.H;
+                return (On(p.X - r.X * 0.6 + u.X * 0.3, p.Y - r.Y * 0.6 + u.Y * 0.3, top), On(p.X + r.X * 0.6 + u.X * 0.3, p.Y + r.Y * 0.6 + u.Y * 0.3, top));
+            }
+        }
+        return (Side(-1), Side(1));
     }
 
     /// <summary>What a player's shot meter shows: in the air with the ball, the jump so far; after a release, its after-image; otherwise null.</summary>

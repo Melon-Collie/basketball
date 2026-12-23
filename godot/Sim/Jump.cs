@@ -156,7 +156,7 @@ public sealed partial class Game
     {
         ShotState shot = p.Shot;
         Gather hold = p.Hold;
-        if (shot.State != ShotPhase.Idle || shot.Cooldown > 0 || !BallFree() || p.Up >= 0 || p.JumpT >= 0 || p.Land > 0) return;
+        if (shot.State != ShotPhase.Idle || shot.Cooldown > 0 || !HasBall(p) || p.Up >= 0 || p.JumpT >= 0 || p.Land > 0) return;
         Ball.Flight = null;
         double fromSteps = hold.State == HoldState.Steps ? hold.Euro : 0;
         JumpRead cx = ShotContext(p);

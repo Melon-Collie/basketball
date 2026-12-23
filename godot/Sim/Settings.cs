@@ -6,6 +6,12 @@ namespace Basketball.Sim;
 /// </summary>
 public sealed class Settings
 {
+    /// <summary>
+    /// The shot lab: no live ball off a shot. The ball comes back to the shooter once the shot is decided, whatever it
+    /// did, and its flight is followed only for two bounces. A game with one player starts as the lab; a game with
+    /// more does not (GameOptions.Lab says otherwise).
+    /// </summary>
+    public bool Lab;
     /// <summary>ms of timing error that cost nothing.</summary>
     public double TAssist = 15;
     /// <summary>%: how much a perfect release tightens the shooter's own scatter.</summary>
@@ -19,7 +25,8 @@ public sealed class Settings
     /// <summary>ft/s: the speed a layup can be taken at under control, for the anchor (a body's share of top speed scales it).</summary>
     public double LayupSpeed = 11.4;
 
-    // The defenders' AI, which is not here yet, reads these. They are kept so a game's settings are whole.
+    // The defenders' AI, which is not here yet, reads most of these. React is also how soon after a pass is thrown an
+    // opponent can catch it rather than only get in its way; PassAssist is used as it says.
     /// <summary>ms: how old the on-ball AI's picture of the handler is.</summary>
     public double ReadMs = 260;
     /// <summary>The AI's reach: how long a dribble must have been left open (s), the wait before another (s), and the share of its chances it goes for.</summary>

@@ -15,7 +15,8 @@ public partial class GameView : Node3D
     // How far from the body a full push of the right stick puts the cursor, in feet: with the ball on the floor
     // (where the ball is out furthest, and fastest, at 10), and in the air on a finish (past where it goes up into a
     // shooting form).
-    const double HandRange = 10, AirRange = 3.6;
+    // On defense the stick is the hand, and it reaches about as far as an arm does.
+    const double HandRange = 10, AirRange = 3.6, DefendRange = 3.5;
 
     static readonly Color[] Kits = { new("E8792B"), new("7B5CC4") };
 
@@ -31,6 +32,8 @@ public partial class GameView : Node3D
     bool _padInUse;             // whichever of the controller and the mouse and keys was used last is the one read
     Vector2 _mouseSeen;
     int _seed = 1;
+    int _perSide = 2;           // players on each team
+    MeshInstance3D _mark = null!;   // a ring on the floor under the player this screen controls
 
     public override void _Ready()
     {
@@ -53,6 +56,13 @@ public partial class GameView : Node3D
             MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color("D9661F"), Roughness = 0.7f },
         };
         AddChild(_ball);
+        _mark = new MeshInstance3D
+        {
+            Mesh = new TorusMesh { InnerRadius = Units.M(1.25), OuterRadius = Units.M(1.45), Rings = 32, RingSegments = 6 },
+            MaterialOverride = new StandardMaterial3D { AlbedoColor = Colors.White, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded },
+            Scale = new Vector3(1, 0.1f, 1),
+        };
+        AddChild(_mark);
         _camera = new CameraRig();
         AddChild(_camera);
         var hud = new CanvasLayer();
@@ -67,15 +77,30 @@ public partial class GameView : Node3D
         NewGame();
         var args = OS.GetCmdlineUserArgs();
         _demo = args.Contains("--demo");
-        _demoKind = args.FirstOrDefault(a => a is "layup" or "floater") ?? "";
+        if (args.Contains("5")) Sides(5);
     }
 
-    /// <summary>A fresh game: for now one player alone with the ball, shooting at the near basket.</summary>
+    // Where each team's players start, in the view of the basket they attack: the ball at the top, then the wings,
+    // then the corners and the post. The other team starts between each of them and the basket.
+    static readonly Vec2[] Spots = { new(25, 30), new(40, 22), new(10, 22), new(44, 8), new(17, 12) };
+
+    /// <summary>
+    /// A fresh game on the full court: so many a side, the first team with the ball going at the near basket and the
+    /// other team guarding them. This screen controls the player with the ball; everyone else plays on a stand-in.
+    /// </summary>
     void NewGame()
     {
         foreach (var f in _figures) f.QueueFree();
         _figures.Clear();
-        _game = new Game(new GameOptions { Seed = _seed++, Court = Court.Full(), Players = new[] { new PlayerSetup(0, new Vec2(25, 26), null) } });
+        var court = Court.Full();
+        var setups = new List<PlayerSetup>();
+        for (var i = 0; i < _perSide; i++) setups.Add(new PlayerSetup(0, Spots[i], null));
+        for (var i = 0; i < _perSide && !_alone; i++)
+        {
+            var toRim = Basket.LocalRim - Spots[i];
+            setups.Add(new PlayerSetup(1, Spots[i] + toRim * (4 / Math.Max(4.5, toRim.Length)), null));
+        }
+        _game = new Game(new GameOptions { Seed = _seed++, Court = court, Players = setups, });
         foreach (var p in _game.Players)
         {
             var f = new PlayerView { Kit = Kits[p.Team % Kits.Length] };
@@ -83,6 +108,13 @@ public partial class GameView : Node3D
         }
         _me = 0;
     }
+
+    bool _alone;                // one player and no one else: the shot lab
+
+    void Sides(int n, bool alone = false) { _perSide = n; _alone = alone; NewGame(); }
+
+    /// <summary>The next player along becomes the one this screen controls.</summary>
+    void NextPlayer() => _me = (_me + 1) % _game.Players.Count;
 
     public override void _UnhandledInput(InputEvent e)
     {
@@ -92,6 +124,9 @@ public partial class GameView : Node3D
         {
             if (key.Keycode == Key.N) NewGame();
             if (key.Keycode == Key.C) NextCamera();
+            if (key.Keycode == Key.Tab) NextPlayer();
+            if (key.Keycode is >= Key.Key1 and <= Key.Key5) Sides((int)(key.Keycode - Key.Key1) + 1);
+            if (key.Keycode == Key.Key0) Sides(1, true);
             if (key.Keycode == Key.Escape) GetTree().Quit();
         }
         if (e is InputEventJoypadMotion motion && Math.Abs(motion.AxisValue) > 0.5f) _pad.Device = motion.Device;
@@ -100,6 +135,9 @@ public partial class GameView : Node3D
             _pad.Device = button.Device;                             // the controller in use is the one a button was pressed on
             if (button.ButtonIndex == JoyButton.Start) NewGame();
             if (button.ButtonIndex == JoyButton.Y) NextCamera();
+            if (button.ButtonIndex == JoyButton.Back) NextPlayer();
+            if (button.ButtonIndex == JoyButton.DpadRight) Sides(Math.Min(5, _perSide + 1));
+            if (button.ButtonIndex == JoyButton.DpadLeft) { if (_perSide == 1 && !_alone) Sides(1, true); else Sides(Math.Max(1, _perSide - 1)); }
         }
     }
 
@@ -113,7 +151,8 @@ public partial class GameView : Node3D
         if (mouse.DistanceTo(_mouseSeen) > 3) { if (_mouseSeen != Vector2.Zero) _padInUse = false; _mouseSeen = mouse; }
 
         Span<PlayerInput> inputs = stackalloc PlayerInput[_game.Players.Count];
-        inputs[_me] = _demo ? Demo() : _padInUse ? FromPad() : FromMouseAndKeys();
+        for (var i = 0; i < inputs.Length; i++) inputs[i] = StandIn.For(_game, _game.Players[i]);
+        if (_demo) Demo(); else inputs[_me] = _padInUse ? FromPad() : FromMouseAndKeys();
         _game.Step(inputs);
     }
 
@@ -135,6 +174,7 @@ public partial class GameView : Node3D
         Vec2 cursor;
         if (_game.Meter(me) is { Up: true } m)
             cursor = m.Near >= 1 && hand.Length > 0 ? me.Position + hand * AirRange : rim;   // a finish: the stick is the ball; at rest it goes up at the rim
+        else if (!_game.OnOffense(me)) cursor = me.Position + hand * DefendRange;            // the hand: at rest it is up at the ball
         else cursor = me.Position + hand * HandRange;                                         // the ball hand: at rest the ball is in tight
         return new PlayerInput { Move = move, Cursor = cursor, PassAim = hand, Look = hand.Length > 0, Shoot = _pad.Shoot, Gather = _pad.Gather, Body = _pad.Body, Pass = _pad.Pass };
     }
@@ -160,12 +200,15 @@ public partial class GameView : Node3D
     {
         float dt = (float)delta;
         var me = _game.Players[_me];
-        _camera.Follow(me.Position.X, me.Position.Y, me.Basket.Rim.X, me.Basket.Rim.Y, dt);
+        // the camera looks at the basket being played at: the one the team with the ball is going to
+        var goal = (_game.Players.FirstOrDefault(p => p.Team == _game.Possession) ?? me).Basket.Rim;
+        _camera.Follow(me.Position.X, me.Position.Y, goal.X, goal.Y, dt);
+        _mark.Position = Units.World(me.Position.X, me.Position.Y, 0.05);
         for (var i = 0; i < _figures.Count; i++)
         {
             var p = _game.Players[i];
             var (left, right) = _game.Hands(p);
-            _figures[i].Pose(p.Position.X, p.Position.Y, p.FeetOffFloor, _game.Facing(p), p.Height, 1, p.Arm, (left.X, left.Y, left.Z), (right.X, right.Y, right.Z), dt);
+            _figures[i].Pose(p.Position.X, p.Position.Y, p.FeetOffFloor, _game.Facing(p), p.Height, p.Stance.Wide ? 1.15 : 1, p.Arm, (left.X, left.Y, left.Z), (right.X, right.Y, right.Z), dt);
         }
         _ball.Visible = _game.BallPosition is not null;
         if (_game.BallPosition is { } b) _ball.Position = Units.World(b.X, b.Y, Math.Max(0.39, b.Z));
@@ -179,37 +222,20 @@ public partial class GameView : Node3D
         string device = _padInUse ? $"Controller: {Godot.Input.GetJoyName(_pad.Device)}" : _pad.Connected ? "Mouse and keys (a controller is connected: use it to switch)" : "Mouse and keys (no controller found)";
         string last = _game.LastShot is { } s ? $"{s.Big}: {s.Sub}" : "";
         _info.Text = $"{device}\n" +
-                     (_padInUse ? "Left stick move · Right stick ball hand · RT jump, let go to shoot · LB dribble / gather · LT post · Y camera · Start new game"
-                                : "WASD move · Mouse ball hand and aim · Left button jump, let go to shoot · Shift dribble / gather · Space post · C camera · N new game") +
-                     $"\n{_game.LastMove}   {last}";
+                     (_padInUse ? "Left stick move · Right stick ball hand · RT jump, let go to shoot · RB pass · LB dribble / gather · LT post · Y camera · Start new game\nDefense: Right stick hand · RT jump · RB swipe · LB face the ball · LT box out      Back next player · D-pad left/right players a side"
+                                : "WASD move · Mouse ball hand and aim · Left button jump, let go to shoot · Right button pass · Shift dribble / gather · Space post · C camera · N new game\nDefense: Mouse hand · Left button jump · Right button swipe · Shift face the ball · Space box out      Tab next player · 1-5 players a side · 0 alone") +
+                     $"\n{me.LastMove}   {last}";
     }
 
     // ---------- A scripted run, for looking at the game from a script ----------
-    // `-- --demo` plays a fixed few seconds with no one at the controls (a dribble toward the rim with the ball held
-    // out to the right, then a jump shot let go at the top), saves pictures along the way and quits.
+    // `-- --demo` plays with every player on a stand-in and no one at the controls, saves pictures along the way and quits.
     bool _demo;
-    static readonly int[] DemoPictures = { 110, 205, 250, 330 };
-    string _demoKind = "";
+    static readonly int[] DemoPictures = { 60, 400, 900, 1500, 2100 };
 
-    PlayerInput Demo()
+    void Demo()
     {
-        var me = _game.Players[_me];
-        int t = _game.Tick;
-        if (DemoPictures.Contains(t)) Picture(t);
-        if (t > DemoPictures[^1] + 20) GetTree().Quit();
-        var rim = me.Basket.Rim;
-        bool up = _game.Meter(me) is { Up: true };
-        switch (_demoKind)
-        {
-            case "layup":   // run at the rim and go up off the drive with the ball taken out to the left of the screen
-                if (t < 165) return new PlayerInput { Move = new Vec2(0, -1), Cursor = me.Position + new Vec2(6, 0) };
-                return new PlayerInput { Move = new Vec2(0, -1), Cursor = up ? me.Position + new Vec2(-3, -1) : me.Position, Shoot = t < 165 + 75 };
-            case "floater": // the same run, gone up from further out
-                if (t < 120) return new PlayerInput { Move = new Vec2(0, -1), Cursor = me.Position + new Vec2(6, 0) };
-                return new PlayerInput { Move = new Vec2(0, -1), Cursor = up ? rim : me.Position, Shoot = t < 120 + 90 };
-        }
-        if (t < 150) return new PlayerInput { Move = new Vec2(0, -0.6), Cursor = me.Position + new Vec2(6, 0) };
-        return new PlayerInput { Cursor = up ? rim : me.Position, Shoot = t >= 170 && t < 170 + 62 };
+        if (DemoPictures.Contains(_game.Tick)) Picture(_game.Tick);
+        if (_game.Tick > DemoPictures[^1] + 20) GetTree().Quit();
     }
 
     void Picture(int tick)
@@ -218,8 +244,8 @@ public partial class GameView : Node3D
         void Save()
         {
             RenderingServer.FramePostDraw -= Save;
-            GetViewport().GetTexture().GetImage().SavePng($"user://demo-{_demoKind}{tick}.png");
-            GD.Print($"tick {tick}: {_game.Players[_me].Shot.Kind} fin {_game.Players[_me].Shot.Finish} q {_game.Players[_me].Shot.Quick} {_game.Players[_me].Shot.State} | {_game.LastMove} | {(_game.LastShot is { } s ? $"{s.Big}: {s.Sub}, {s.E:0} ms off" : "no shot yet")} | at {_game.Players[_me].Position}");
+            GetViewport().GetTexture().GetImage().SavePng($"user://demo-{tick}.png");
+            GD.Print($"tick {tick}: {_game.BallState}, team {_game.Possession} has it | {string.Join(", ", _game.Players.Select(p => p.LastMove).Where(m => m != ""))}");
         }
     }
 }

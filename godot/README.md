@@ -10,18 +10,27 @@ You need the **.NET build** of Godot 4.7.2 or later and the .NET 8 SDK.
 1. Open `godot/game/project.godot` in the editor (it builds the C# the first time).
 2. Press play.
 
-Right now it is one player alone with the ball on a full court: move, dribble, gather, pivot, post up, jump and
-shoot, with the shot meter. No defenders, passing or rules yet.
+Right now it is a game with no rules on a full court: one to five a side, each team going at its own basket. You
+control one player and everyone else plays on a stand-in (a few lines that guard a man, hold a spot, pass and
+shoot now and then: a placeholder for real AI). Possession follows the ball. After a basket the other team is
+simply handed it under the rim.
 
 | | Controller | Mouse and keys |
 |---|---|---|
 | Move | Left stick | WASD |
-| Ball hand; the ball on a finish | Right stick | Mouse |
-| Jump; let go to shoot | RT | Left button |
-| Dribble / gather | LB | Shift |
-| Post up | LT | Space |
+| Jump | RT | Left button |
 | Camera | Y | C |
+| Next player | Back | Tab |
+| Players a side | D-pad left / right | 1 to 5; 0 for alone |
 | New game | Start | N |
+
+| | With the ball | Without it, on offense | On defense |
+|---|---|---|---|
+| Right stick / mouse | The ball hand; the ball on a finish; where a pass goes | Somewhere to face | The hand. Stick at rest: hand up at the ball |
+| RT / left button | Jump; let go to shoot | Jump | Jump |
+| RB / right button | Pass. Tap: chest; twice: bounce; hold: lob | Call for it | Swipe at the ball |
+| LB / Shift | Dribble / gather | Face the ball | Face the ball |
+| LT / Space | Post up | Screen | Box out |
 
 Whichever of the two was used last is the one read; the top-left corner says which, and names the controller.
 

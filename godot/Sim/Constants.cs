@@ -76,4 +76,47 @@ public static class C
     public const double HAND_OFF = 0.95;
     /// <summary>in: the shooter's own share of the scatter, as the readout's bar draws it.</summary>
     public const double BAR_JUMPER = 3.15 + 15 * 0.052, BAR_FLOATER = 3.5 + 20 * 0.055;
+
+    // ---------- Without the ball, defense, bodies, passing ----------
+    /// <summary>A player on defense: top speed (ft/s), acceleration (ft/s²), and how close a hand must get to the ball (ft).</summary>
+    public const double DEF_SPEED = 14, DEF_ACC = 60, STEAL_R = 0.55;
+    // Facing: the body turns at FACE_TURN rad/s. Within FREE_A of the way it faces it moves at full speed, forward or
+    // sliding; straight back it has BACK_K of it. The hand reaches no further round than REACH_A from straight ahead.
+    // Set, it braces fully with its chest or back within SQUARE_A of square to whoever it meets, falling to SIDE_K of
+    // that side-on.
+    public const double FACE_TURN = 10, FREE_A = 1.92, BACK_K = 0.8, REACH_A = 2.0, SIDE_K = 0.45, SQUARE_A = 0.7;
+    /// <summary>A screen or a box-out is a stance WIDE times as wide; boxing out you shuffle at BOX_SPEED of your speed.</summary>
+    public const double WIDE = 1.15, BOX_SPEED = 0.45;
+    // Bodies meeting. A body on its feet and slower than BRACE_V ft/s is set, and counts as up to BRACE times its mass
+    // when something runs into it. Pressed together, each pushes toward where it wants to be with LEG ft/s² of leg
+    // drive, or HOLD times that to stay where it is.
+    public const double BRACE = 10, BRACE_V = 2, LEG = 32, HOLD = 1.15;
+    /// <summary>A swipe: how long the hand is out (s), the wait before another, how long they are off balance after it, and their speed meanwhile.</summary>
+    public const double REACH_T = 0.25, SWIPE_CD = 0.5, OFF_T = 0.3, OFF_K = 0.6;
+    /// <summary>ft/s: a ball knocked loose leaves the hand this fast.</summary>
+    public const double LOOSE_V = 12;
+    // Passing. A tap is a chest pass, a second press within WIND makes it a bounce pass, and holding past LOB_T a lob,
+    // thrown on the let-go: LOB_LIFT0 ft over the higher end at LOB_T, up to LOB_LIFT1 at LOB_FULL. Every pass but one
+    // from the air leaves WIND after the press. PASS_RANGE: ft a pass aimed by direction is thrown for with nobody
+    // along its line.
+    public const double WIND = 0.2, LOB_T = 0.18, LOB_FULL = 0.7, LOB_LIFT0 = 3, LOB_LIFT1 = 10, PASS_RANGE = 18;
+    /// <summary>ft/s along the floor; where a bounce pass hits it, as a share of the way; ft up where a pass leaves and is meant to be caught.</summary>
+    public const double CHEST_V = 34, BOUNCE_V = 26, BOUNCE_AT = 2.0 / 3, PASS_Z = 4.2, CHEST_Z = 4.0, LOB_Z = 6.0;
+    /// <summary>A planned bounce keeps this much of its speed up; the passer can't have it back this soon (s); nothing below this is caught (ft).</summary>
+    public const double E_FLOOR = 0.8, PASS_LOCK = 0.4, CATCH_LOW = 0.5;
+    /// <summary>ft: a pass aimed within this of where a teammate will be is pulled toward it (Settings.PassAssist).</summary>
+    public const double MAGNET_R = 6;
+    /// <summary>A deflected pass keeps this share of its speed, and goes up to this far (radians) off its line.</summary>
+    public const double DEFLECT_K = 0.45, DEFLECT_A = 0.9;
+    // An opponent catches a pass only this close, as a share of the reach a teammate catches it from, and only once
+    // this share of a reaction time has passed since it was thrown: before that a ball into them is knocked away.
+    public const double PICK_K = 0.7, PICK_T = 0.6;
+    /// <summary>ft/s: a player running this fast away from the passer has their back to the ball.</summary>
+    public const double BLIND_V = 6;
+    /// <summary>A ball in the air is caught inside this reach (ft, for the anchor's arms) and below this height, standing.</summary>
+    public const double CATCH_R = 1.6, CATCH_Z = 8.0;
+    /// <summary>s: a player who got a hand to the ball can't also catch it this soon after.</summary>
+    public const double TOUCH_LOCK = 0.35;
+    /// <summary>A jump without the ball: s up and down, and s to recover after it.</summary>
+    public const double JUMP_T = 0.5, JUMP_LAND = 0.45;
 }
