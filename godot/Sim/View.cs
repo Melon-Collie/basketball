@@ -101,8 +101,23 @@ public sealed partial class Game
         Vec2 u = new(d.X / dl, d.Y / dl), r = new(-u.Y, u.X);
         if (p == Ball.Owner && p.Shot.State == ShotPhase.Shooting)
         {
+            // What the arms do says what the shot is, from the moment the feet load, so it can be read before the
+            // ball goes. A jump shot is two hands: the shooting hand under the ball and the other on its side. A
+            // floater is one hand pushing it up, the other arm down. A finish is one hand too, and it is the hand on
+            // the side the ball has been taken to, so the arm follows the stick.
             AirBallSpot ab = AirBall(p);
-            return (On(ab.X - r.X * 0.3, ab.Y - r.Y * 0.3, ab.Z), On(ab.X + r.X * 0.3, ab.Y + r.Y * 0.3, ab.Z));
+            ShotState sh = p.Shot;
+            int strong = p.Drib.Side < 0 ? -1 : 1;
+            Vec3 Spot(double across, double ahead, double z) => On(ab.X + r.X * across + u.X * ahead, ab.Y + r.Y * across + u.Y * ahead, z);
+            Vec3 Rest(int side) => On(p.X + r.X * 0.75 * side + u.X * 0.55, p.Y + r.Y * 0.75 * side + u.Y * 0.55, p.FeetOffFloor + p.Height * 0.58);
+            if (sh.Finish || sh.Quick || sh.Hook)
+            {
+                int hand = sh.Finish && Math.Abs(ab.Side) > 0.15 ? Math.Sign(ab.Side) : strong;
+                Vec3 on = Spot(0, 0, ab.Z - 0.3), off = Rest(-hand);
+                return hand < 0 ? (on, off) : (off, on);
+            }
+            Vec3 under = Spot(0.1 * strong, -0.2, ab.Z - 0.25), guide = Spot(-0.38 * strong, 0.05, ab.Z + 0.05);
+            return strong < 0 ? (under, guide) : (guide, under);
         }
         if (p == Ball.Owner && p.Shot.State == ShotPhase.Idle && BallFree())
         {

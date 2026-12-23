@@ -65,7 +65,9 @@ public partial class GameView : Node3D
         _info.AddThemeConstantOverride("outline_size", 4);
         hud.AddChild(_info);
         NewGame();
-        _demo = OS.GetCmdlineUserArgs().Contains("--demo");
+        var args = OS.GetCmdlineUserArgs();
+        _demo = args.Contains("--demo");
+        _demoKind = args.FirstOrDefault(a => a is "layup" or "floater") ?? "";
     }
 
     /// <summary>A fresh game: for now one player alone with the ball, shooting at the near basket.</summary>
@@ -163,7 +165,7 @@ public partial class GameView : Node3D
         {
             var p = _game.Players[i];
             var (left, right) = _game.Hands(p);
-            _figures[i].Pose(p.Position.X, p.Position.Y, p.FeetOffFloor, _game.Facing(p), p.Height, 1, (left.X, left.Y, left.Z), (right.X, right.Y, right.Z), dt);
+            _figures[i].Pose(p.Position.X, p.Position.Y, p.FeetOffFloor, _game.Facing(p), p.Height, 1, p.Arm, (left.X, left.Y, left.Z), (right.X, right.Y, right.Z), dt);
         }
         _ball.Visible = _game.BallPosition is not null;
         if (_game.BallPosition is { } b) _ball.Position = Units.World(b.X, b.Y, Math.Max(0.39, b.Z));
@@ -187,6 +189,7 @@ public partial class GameView : Node3D
     // out to the right, then a jump shot let go at the top), saves pictures along the way and quits.
     bool _demo;
     static readonly int[] DemoPictures = { 110, 205, 250, 330 };
+    string _demoKind = "";
 
     PlayerInput Demo()
     {
@@ -195,8 +198,17 @@ public partial class GameView : Node3D
         if (DemoPictures.Contains(t)) Picture(t);
         if (t > DemoPictures[^1] + 20) GetTree().Quit();
         var rim = me.Basket.Rim;
-        if (t < 150) return new PlayerInput { Move = new Vec2(0, -0.6), Cursor = me.Position + new Vec2(6, 0) };
         bool up = _game.Meter(me) is { Up: true };
+        switch (_demoKind)
+        {
+            case "layup":   // run at the rim and go up off the drive with the ball taken out to the left of the screen
+                if (t < 165) return new PlayerInput { Move = new Vec2(0, -1), Cursor = me.Position + new Vec2(6, 0) };
+                return new PlayerInput { Move = new Vec2(0, -1), Cursor = up ? me.Position + new Vec2(-3, -1) : me.Position, Shoot = t < 165 + 75 };
+            case "floater": // the same run, gone up from further out
+                if (t < 120) return new PlayerInput { Move = new Vec2(0, -1), Cursor = me.Position + new Vec2(6, 0) };
+                return new PlayerInput { Move = new Vec2(0, -1), Cursor = up ? rim : me.Position, Shoot = t < 120 + 90 };
+        }
+        if (t < 150) return new PlayerInput { Move = new Vec2(0, -0.6), Cursor = me.Position + new Vec2(6, 0) };
         return new PlayerInput { Cursor = up ? rim : me.Position, Shoot = t >= 170 && t < 170 + 62 };
     }
 
@@ -206,8 +218,8 @@ public partial class GameView : Node3D
         void Save()
         {
             RenderingServer.FramePostDraw -= Save;
-            GetViewport().GetTexture().GetImage().SavePng($"user://demo-{tick}.png");
-            GD.Print($"tick {tick}: {_game.LastMove} | {(_game.LastShot is { } s ? $"{s.Big}: {s.Sub}, {s.E:0} ms off" : "no shot yet")} | at {_game.Players[_me].Position}");
+            GetViewport().GetTexture().GetImage().SavePng($"user://demo-{_demoKind}{tick}.png");
+            GD.Print($"tick {tick}: {_game.Players[_me].Shot.Kind} fin {_game.Players[_me].Shot.Finish} q {_game.Players[_me].Shot.Quick} {_game.Players[_me].Shot.State} | {_game.LastMove} | {(_game.LastShot is { } s ? $"{s.Big}: {s.Sub}, {s.E:0} ms off" : "no shot yet")} | at {_game.Players[_me].Position}");
         }
     }
 }
