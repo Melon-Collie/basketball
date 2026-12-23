@@ -209,14 +209,18 @@ public sealed partial class Game
     }
     ShotRates? _lastRates;
 
+    // How far a shot's flight is followed, past these arms.
+    ShotOptions Follow(List<Hand> hands) =>
+        Settings.Lab ? new ShotOptions { FloorBounces = 2, Hands = hands } : new ShotOptions { FloorBounces = 8, TMax = 8, Hands = hands };
+
     Flown? PhysShot(Player p, ShotCalc s)
     {
         double zl = Random.Gauss(), zd = Random.Gauss();
         LaunchNoise noise = NoiseModel.SampleNoise(s.Inp, s.Sc, zl, zd, Noise());
         BuiltLaunch? L = LaunchModel.BuildLaunch(s.Inp with { Noise = noise });
         if (L is null) return null;
-        // In the lab the ball is followed for two bounces. Under the rules a miss stays in play, and is followed until it has all but stopped.
-        ShotResult res = Physics.SimulateShot(L, new ShotOptions { FloorBounces = 2, Hands = s.Hands });
+        // In the lab the ball is followed for two bounces. In a game a miss stays in play, and is followed until it has all but stopped bouncing.
+        ShotResult res = Physics.SimulateShot(L, Follow(s.Hands));
         return new Flown(L, res, Toucher(p, res, s.Hs));
     }
 
@@ -262,10 +266,10 @@ public sealed partial class Game
             if (met)
             {                                                              // met on the way: from here it is a ball hit by an arm
                 L = new Launch(c, vel);
-                res = Physics.SimulateShot(L, new ShotOptions { FloorBounces = 2, Hands = Later(t) });
+                res = Physics.SimulateShot(L, Follow(Later(t)));
             }
         }
-        if (L is null) { L = new Launch(top, new Vec3(0, 0, -12)); res = Physics.SimulateShot(L, new ShotOptions { FloorBounces = 2, Hands = Later(T) }); }
+        if (L is null) { L = new Launch(top, new Vec3(0, 0, -12)); res = Physics.SimulateShot(L, Follow(Later(T))); }
         return new Flown(L, res!, Toucher(p, res!, hs));
     }
 
@@ -338,6 +342,8 @@ public sealed partial class Game
         p.Flash = new MeterFlash(shot.T, s.Line, s.Near, s.Quick, s.E) { T = 0.8 };
         if (res is not null) StartPathBall(p, res); else LaunchBall(p, f, 0.4, 3);
         shot.State = ShotPhase.Flight;
+        p.Passing = null;
+        if (!Settings.Lab) { Ball.Owner = null; p.Carry = null; }         // out of their hands, and nobody's until somebody gets it (in the lab it stays theirs)
     }
 
     static void Record(Player p, bool make, int value, bool three, bool rim, bool floater = false)

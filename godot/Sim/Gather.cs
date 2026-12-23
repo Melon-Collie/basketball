@@ -10,8 +10,8 @@ public sealed partial class Game
     {
         Gather hold = p.Hold;
         ShotState shot = p.Shot;
-        if (shot.State == ShotPhase.Idle && BallFree() && (hold.State == HoldState.Pivot || hold.State == HoldState.Steps) && hold.Live) { StartDribble(p); return; }   // a catch on the move, too
-        if (shot.State != ShotPhase.Idle || !BallFree() || hold.State != HoldState.None || shot.Cooldown > 0) return;
+        if (shot.State == ShotPhase.Idle && HasBall(p) && (hold.State == HoldState.Pivot || hold.State == HoldState.Steps) && hold.Live) { StartDribble(p); return; }   // a catch on the move, too
+        if (shot.State != ShotPhase.Idle || !HasBall(p) || hold.State != HoldState.None || shot.Cooldown > 0) return;
         double sp = JsMath.Hypot(p.Vx, p.Vy);
         if (p.Drib.Post) { DropStep(p); return; }
         if (sp < C.GATHER_SPEED) { EnterPivot(p); p.LastMove = "Gathered: dead dribble"; return; }

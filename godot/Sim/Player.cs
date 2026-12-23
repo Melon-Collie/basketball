@@ -112,6 +112,62 @@ public sealed class ShotState
     public bool Pullup { get; internal set; }
 }
 
+/// <summary>
+/// How a body stands when it does not have the ball: the way it faces, if it faces any way of its own, and whether it
+/// is set wide in a screen or a box-out. Angles are in the view of the basket the player attacks.
+/// </summary>
+public sealed class Stance
+{
+    /// <summary>The way the body faces (radians), or null for none of its own: then it runs any way at full speed.</summary>
+    public double? Facing { get; internal set; }
+    /// <summary>A screen or a box-out: a wider body.</summary>
+    public bool Wide { get; internal set; }
+    /// <summary>Boxing out: back to the nearest opponent, shuffling.</summary>
+    public bool Boxing { get; internal set; }
+    /// <summary>Setting a screen: planted until the body button is let go, and for how long it has been (s).</summary>
+    public bool Screen { get; internal set; }
+    public double ScreenT { get; internal set; }
+    /// <summary>The velocity the player is asking for this tick, for when bodies meet; null when it is just what they are doing.</summary>
+    internal Vec2? Wish;
+}
+
+/// <summary>
+/// A defender's hand: where it is on the floor plan (in the view of the basket the player attacks), and the swipe.
+/// A hand is passive unless it is swiping. A swipe lasts C.REACH_T and leaves its player off balance for a while.
+/// </summary>
+public sealed class HandState
+{
+    /// <summary>Where the hand is, or null while the player's team has the ball.</summary>
+    public Vec2? Spot { get; internal set; }
+    /// <summary>How the hand is moving, ft/s.</summary>
+    public Vec2 Velocity { get; internal set; }
+    /// <summary>
+    /// The hand is where it rests, up at the ball, because the cursor is on the body: it was not put anywhere. A hand
+    /// at rest does not touch a ball that is held or dribbled, unless it swipes: a reach is a choice.
+    /// </summary>
+    public bool Resting { get; internal set; }
+    /// <summary>How far out the arm is trying to be, before a body stops it.</summary>
+    internal double WantR;
+    /// <summary>s into a swipe, or -1.</summary>
+    public double SwipeT { get; internal set; } = -1;
+    /// <summary>s before another swipe.</summary>
+    public double SwipeCd { get; internal set; }
+    /// <summary>s left off balance after a swipe: slower, and with no brace.</summary>
+    public double OffT { get; internal set; }
+    public bool Swiping => SwipeT >= 0;
+}
+
+/// <summary>A pass being wound up: the ball leaves C.WIND after the press, or, held into a lob, when the button is let go.</summary>
+public sealed class PassWindup
+{
+    /// <summary>s since the press.</summary>
+    public double T { get; internal set; }
+    public bool Held { get; internal set; } = true;
+    /// <summary>2 after a second press: a bounce pass.</summary>
+    public int Taps { get; internal set; } = 1;
+    public bool Lob { get; internal set; }
+}
+
 /// <summary>A player's shooting, counted.</summary>
 public sealed class ShotStats
 {
@@ -215,10 +271,10 @@ public sealed class Player
     public double Lift { get; internal set; } = 1;
     /// <summary>s left recovering from a landing.</summary>
     public double Land { get; internal set; }
-    /// <summary>s into a jump without the ball, or -1. Nothing starts one yet.</summary>
+    /// <summary>s into a jump without the ball (to contest, block or rebound), or -1.</summary>
     public double JumpT { get; internal set; } = -1;
-    /// <summary>0 to 1, how far a hand is up to contest. A defender's controls will drive it; for now it is whatever it is set to.</summary>
-    public double HandUp { get; set; }
+    /// <summary>0 to 1, how far a hand is up to contest. On defense the cursor drives it (see Defense.cs); with the ball it is 0.</summary>
+    public double HandUp { get; internal set; }
 
     /// <summary>Where the player is in the view of the basket they attack, and how they are moving there.</summary>
     public Vec2 Local => new(X, Y);
@@ -226,8 +282,16 @@ public sealed class Player
     /// <summary>Where the player is on the court, and how they are moving.</summary>
     public Vec2 Position => Basket.ToCourt(new Vec2(X, Y));
     public Vec2 Velocity => Basket.DirToCourt(new Vec2(Vx, Vy));
-    /// <summary>ft the feet are off the floor.</summary>
+    /// <summary>ft the feet are off the floor, in any jump: with the ball or without it.</summary>
     public double FeetOffFloor => H * (C.P_JUMP + JumpD);
+    /// <summary>In the air: past the loading of a jump with the ball, or anywhere in one without it.</summary>
+    public bool Airborne => (Up >= 0 && Up * 1000 >= C.LOAD) || JumpT >= 0;
+    /// <summary>How high the hands reach now, to catch a ball: standing reach, raised by a jump.</summary>
+    public double CatchHeight => C.CATCH_Z + ReachD + (Situ.HandJump + JumpD) * H;
+
+    // ---------- Without the ball ----------
+    public Stance Stance { get; } = new();
+    public HandState Hand { get; } = new();
 
     // ---------- With the ball ----------
     public Dribble Drib { get; } = new();
@@ -237,7 +301,9 @@ public sealed class Player
     public Vec2? Carry { get; internal set; }
     public ShotStats Stats { get; } = new();
     public MeterFlash? Flash { get; internal set; }
-    /// <summary>A name for the last thing done with the ball.</summary>
+    /// <summary>A pass being wound up, or null.</summary>
+    public PassWindup? Passing { get; internal set; }
+    /// <summary>A name for the last thing done: with the ball, or to it ("Steal", "Block", "Deflection", "Rebound").</summary>
     public string LastMove { get; internal set; } = "";
 
     // ---------- This tick's input, in the basket's view, and last tick's buttons ----------
@@ -246,5 +312,8 @@ public sealed class Player
     internal double DirM;
     internal bool Post;
     internal Vec2 Mouse;
+    /// <summary>The gather button held (off the ball: face it); the cursor is somewhere to face; the way a pass is aimed, or null for at the cursor.</summary>
+    internal bool Face, Look;
+    internal Vec2? PassAim;
     internal bool PrevShoot, PrevGather, PrevPass;
 }

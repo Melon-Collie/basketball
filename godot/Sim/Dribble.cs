@@ -29,7 +29,7 @@ public sealed partial class Game
     void PostStance(Player p, double dt)
     {
         Dribble drib = p.Drib;
-        if (!(BallFree() && p.Hold.State == HoldState.None && p.Shot.State == ShotPhase.Idle && p.JumpT < 0)) { drib.Post = false; drib.FaceA = null; drib.Spin = 0; return; }
+        if (!(HasBall(p) && p.Hold.State == HoldState.None && p.Shot.State == ShotPhase.Idle && p.JumpT < 0)) { drib.Post = false; drib.FaceA = null; drib.Spin = 0; return; }
         bool want = p.Post;
         ShotLine f = FrameOf(p);
         double rimA = JsMath.Atan2(f.U.Y, f.U.X);
@@ -121,9 +121,11 @@ public sealed partial class Game
         return new Vec2(o.X + dx, o.Y + dy);
     }
 
-    // Where a defender's resting hand is: toward the handler, held off their body.
+    // Where a defender's hand is, in the handler's view: where they have put it, or, for one who has not put it
+    // anywhere yet, resting toward the handler and held off their body.
     static Vec2 RestingHand(Player p, Player d)
     {
+        if (d.Hand.Spot is Vec2 own) return PointIn(p.Basket, d.Basket, own);
         Vec2 at = SeenFrom(p, d);
         double tx = p.X - at.X, ty = p.Y - at.Y, tl = JsMath.Hypot(tx, ty);
         if (tl == 0) tl = 1;
