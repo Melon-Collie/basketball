@@ -1,6 +1,7 @@
 using Basketball.Input;
 using Basketball.Sim;
 using Basketball.View;
+using Basketball.View.Figure;
 using Godot;
 
 namespace Basketball;
@@ -21,9 +22,10 @@ public partial class GameView : Node3D
     static readonly Color[] Kits = { new("E8792B"), new("7B5CC4") };
 
     Game _game = null!;
-    readonly List<PlayerView> _figures = new();
+    readonly List<PlayerFigure> _figures = new();
     readonly PadReader _pad = new();
     MeshInstance3D _ball = null!;
+    BallView _ballView = new();
     CameraRig _camera = null!;
     MeterHud _meter = null!;
     TextHud _texts = null!;
@@ -103,10 +105,10 @@ public partial class GameView : Node3D
         _game = new Game(new GameOptions { Seed = _seed++, Court = court, Players = setups, });
         foreach (var p in _game.Players)
         {
-            var f = new PlayerView { Kit = Kits[p.Team % Kits.Length] };
+            var f = new PlayerFigure { Kit = Kits[p.Team % Kits.Length] };
             AddChild(f); _figures.Add(f);
         }
-        _me = 0;
+        _me = 0; _ballView = new();
     }
 
     bool _alone;                // one player and no one else: the shot lab
@@ -154,6 +156,7 @@ public partial class GameView : Node3D
         for (var i = 0; i < inputs.Length; i++) inputs[i] = StandIn.For(_game, _game.Players[i]);
         if (_demo) Demo(); else inputs[_me] = _padInUse ? FromPad() : FromMouseAndKeys();
         _game.Step(inputs);
+        _ballView.Tick(_game, (float)delta);
     }
 
     /// <summary>A stick, which reports x to the right and y down the screen, as a direction on the court.</summary>
@@ -207,11 +210,10 @@ public partial class GameView : Node3D
         for (var i = 0; i < _figures.Count; i++)
         {
             var p = _game.Players[i];
-            var (left, right) = _game.Hands(p);
-            _figures[i].Pose(p.Position.X, p.Position.Y, p.FeetOffFloor, _game.Facing(p), p.Height, p.Stance.Wide ? 1.15 : 1, p.Arm, (left.X, left.Y, left.Z), (right.X, right.Y, right.Z), dt);
+            _figures[i].Pose(FigureDriver.Read(_game, p, _ballView), dt);
         }
         _ball.Visible = _game.BallPosition is not null;
-        if (_game.BallPosition is { } b) _ball.Position = Units.World(b.X, b.Y, Math.Max(0.39, b.Z));
+        if (_ballView.Drawn(_game) is { } b) _ball.Position = Units.World(b.X, b.Y, b.Z);
 
         MeterHud.Reading? reading = null;
         if (_game.Meter(me) is { } r)

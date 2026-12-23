@@ -34,6 +34,19 @@ simply handed it under the rim.
 
 Whichever of the two was used last is the one read; the top-left corner says which, and names the controller.
 
+## Looking at the figure
+
+The players are built from plain shapes on a set of joints and are not keyed by hand: the game says where the body
+and hands are, and the figure steps its feet, bends its knees, leans and reaches (`game/View/Figure/`). To look at a
+movement without playing, render it as a sheet of frames, eight moments across and three views down:
+
+    tools/render-strip.sh                 # every scenario, into godot/.preview/strips/
+    tools/render-strip.sh run layup       # just these
+    tools/render-strip.sh --tile=500      # bigger frames
+
+It needs the .NET build of Godot as `$GODOT_BIN` or `godot` on the path. Scenarios are short scripts of input played
+through the real game, in `game/Tools/FigureStrip.cs`.
+
 ## Layout
 
 - `Sim/` — the game itself, a plain .NET library with no Godot in it. `Game.Step(inputs)` advances every player one
